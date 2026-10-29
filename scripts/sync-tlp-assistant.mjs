@@ -287,6 +287,61 @@ const SPEECH = {
 }
 
 /**
+ * How long a silent caller is given.
+ *
+ * Telnyx bills the receptionist per minute, so a caller who hangs on saying
+ * nothing is paid for until THEY hang up. `user_idle_reply_secs` is how long
+ * the assistant waits before checking in ("are you still there?");
+ * `user_idle_timeout_secs` is how long before Telnyx ends the assistant's part
+ * of the call outright. The prompt's SILENCE section asks once and lets them
+ * go; this is the backstop for when the model does not. 30 seconds is three
+ * check-ins — long enough that someone fumbling for a pen is not cut off.
+ */
+export const USER_IDLE_REPLY_SECS = 10
+export const USER_IDLE_TIMEOUT_SECS = 30
+
+export function telephonySettingsFor(current) {
+  return {
+    ...(current ?? {}),
+    user_idle_reply_secs: USER_IDLE_REPLY_SECS,
+    user_idle_timeout_secs: USER_IDLE_TIMEOUT_SECS,
+  }
+}
+
+/**
+ * Make sure the assistant can actually end a call.
+ *
+ * Found on 2026-10-30: The Launch Pad's assistant had `tools: []`, so every
+ * "end the call" in its prompt — the warm close, the solicitor rule, the
+ * silence rule — was an instruction it had no way to carry out. It talked
+ * until the caller hung up, and sales calls ran to two minutes each. Bucket
+ * Baddie's had a portal-made "Default hangup" tool, which is kept as is.
+ *
+ * Only a hangup is added, and only when none exists. When one does, NO
+ * `tools` field is sent at all: the first live sync echoed Bucket Baddie's
+ * shared hangup tool back and Telnyx rejected the update with "Only one tool
+ * of type 'hangup' is allowed per assistant. Found 2" — a shared tool is
+ * attached by reference, so re-sending it counts as a second one. Omitting the
+ * field leaves whatever the assistant has untouched, which is what the old
+ * sync always did.
+ */
+export const HANGUP_TOOL = {
+  type: "hangup",
+  hangup: {
+    description:
+      "End the call. Use it when the conversation is over and the caller has been " +
+      "thanked, when the caller is a salesperson or a recording, or when the caller " +
+      "has stayed silent after being asked twice.",
+  },
+}
+
+export function hangupToolUpdate(tools) {
+  const existing = Array.isArray(tools) ? tools : []
+  if (existing.some((t) => t?.type === "hangup")) return {}
+  return { tools: [...existing, HANGUP_TOOL] }
+}
+
+/**
  * Speech-to-text, derived from the brand rather than left to the portal.
  *
  * WHY THIS IS MANAGED HERE NOW. It was portal-only until bilingual, which made
@@ -373,6 +428,8 @@ async function syncBrand(apiKey, brand, sharedBlock, groupId, env) {
     ...cfg,
     insight_settings: { insight_group_id: groupId },
     transcription: transcriptionFor(brand, current.transcription),
+    ...hangupToolUpdate(current.tools),
+    telephony_settings: telephonySettingsFor(current.telephony_settings),
     voice_settings: {
       ...(current.voice_settings ?? {}),
       // A brand may declare its voice; otherwise the portal's choice stands, so
@@ -419,6 +476,16 @@ async function syncBrand(apiKey, brand, sharedBlock, groupId, env) {
         ?.on_number_seconds === SPEECH.on_number_seconds,
     ],
     ["model kept", Boolean(after.model)],
+    ["can end a call", (after.tools ?? []).some((t) => t?.type === "hangup")],
+    [
+      "hangs up on a silent caller",
+      after.telephony_settings?.user_idle_timeout_secs === USER_IDLE_TIMEOUT_SECS,
+    ],
+    [
+      "still records calls",
+      after.telephony_settings?.recording_settings?.enabled ===
+        current.telephony_settings?.recording_settings?.enabled,
+    ],
     ["stt model kept", after.transcription?.model === current.transcription?.model],
     [
       brand.secondLanguage ? "stt hears both languages" : "stt is English-only",

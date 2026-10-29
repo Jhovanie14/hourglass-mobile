@@ -243,3 +243,103 @@ describe("assistant identity and variable defaults", () => {
     }
   })
 })
+
+// Added 2026-10-30. Roughly one AI call in five on The Launch Pad was a sales
+// call, and the receptionist took a two-minute message from every one of them
+// at $0.05 a minute. Silent callers got re-prompted into the void. Both now end
+// the call — which also needs a hangup tool the Launch Pad assistant never had.
+import { hangupToolUpdate, telephonySettingsFor } from "./sync-tlp-assistant.mjs"
+
+describe("sales calls and silence", () => {
+  const block = extractInstructions(SHARED)
+
+  it("ends a sales call instead of taking a message for it", () => {
+    const i = block.indexOf("SALES CALLS AND SOLICITORS")
+    expect(i).toBeGreaterThan(-1)
+    const section = block.slice(i, block.indexOf("\n\n", i + 400))
+    expect(section).toMatch(/end the call/i)
+    expect(section).toMatch(/do not take a message/i)
+    expect(section).toMatch(/not interested/i)
+  })
+
+  it("still takes a message from a customer who asks for the owner", () => {
+    const i = block.indexOf("SALES CALLS AND SOLICITORS")
+    const section = block.slice(i, block.indexOf("\nSILENCE", i))
+    expect(section).toMatch(/customer .*owner/i)
+    expect(section).toMatch(/not a solicitor/i)
+  })
+
+  it("treats a recording or a phone menu as a call to end", () => {
+    expect(block).toMatch(/press one|a recording/i)
+  })
+
+  it("asks a silent caller once more, then lets them go", () => {
+    const i = block.indexOf("\nSILENCE\n")
+    expect(i).toBeGreaterThan(-1)
+    const section = block.slice(i, block.indexOf("\n\n", i + 20))
+    expect(section).toMatch(/once more|one more time/i)
+    expect(section).toMatch(/end the call/i)
+  })
+})
+
+describe("hangupToolUpdate", () => {
+  it("adds a hangup tool to an assistant that has none", () => {
+    const update = hangupToolUpdate([])
+    expect(update.tools.some((t) => t.type === "hangup")).toBe(true)
+    expect(update.tools.find((t) => t.type === "hangup").hangup.description).toMatch(/end/i)
+  })
+
+  it("keeps the tools an assistant already has when it adds one", () => {
+    const webhook = { type: "webhook", name: "lookup", webhook: {} }
+    const update = hangupToolUpdate([webhook])
+    expect(update.tools).toContain(webhook)
+    expect(update.tools.filter((t) => t.type === "hangup")).toHaveLength(1)
+  })
+
+  // The first live sync (2026-10-30) echoed Bucket Baddie's portal-made shared
+  // hangup tool back inside `tools` and Telnyx rejected the whole update:
+  // "Only one tool of type 'hangup' is allowed per assistant. Found 2". A
+  // shared tool is attached by reference; sending it again counts as a second
+  // one. So when a hangup already exists, send NO tools field at all and
+  // Telnyx keeps what it has.
+  it("sends no tools field when a hangup tool already exists", () => {
+    const existing = { type: "hangup", tool_id: "tool-1", shared: true, hangup: { description: "x" } }
+    expect(hangupToolUpdate([existing])).toEqual({})
+  })
+
+  it("tolerates a missing tools field", () => {
+    expect(hangupToolUpdate(undefined).tools.some((t) => t.type === "hangup")).toBe(true)
+  })
+})
+
+describe("telephonySettingsFor", () => {
+  const current = {
+    default_texml_app_id: "123",
+    time_limit_secs: 1800,
+    user_idle_reply_secs: 10,
+    user_idle_timeout_secs: null,
+    recording_settings: { enabled: true, channels: "dual", format: "mp3" },
+  }
+
+  it("ends a call after the caller has been silent long enough", () => {
+    const next = telephonySettingsFor(current)
+    expect(next.user_idle_timeout_secs).toBeGreaterThanOrEqual(20)
+    expect(next.user_idle_timeout_secs).toBeLessThanOrEqual(45)
+  })
+
+  it("re-prompts before it hangs up", () => {
+    const next = telephonySettingsFor(current)
+    expect(next.user_idle_reply_secs).toBeLessThan(next.user_idle_timeout_secs)
+  })
+
+  it("keeps everything else the portal has set, recording included", () => {
+    const next = telephonySettingsFor(current)
+    expect(next.recording_settings).toEqual(current.recording_settings)
+    expect(next.default_texml_app_id).toBe("123")
+    expect(next.time_limit_secs).toBe(1800)
+  })
+
+  it("works when the assistant has no telephony settings yet", () => {
+    expect(telephonySettingsFor(undefined).user_idle_timeout_secs).toBeGreaterThan(0)
+  })
+})
