@@ -12,8 +12,10 @@ import {
   Phone,
   PhoneMissed,
   StickyNote,
+  Trash2,
   UserPlus,
 } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -94,6 +96,8 @@ function VoicemailPlayer({ callId }: { callId: string }) {
   const supabase = useMemo(() => createClient(), [])
   const [voicemail, setVoicemail] = useState<Voicemail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [deleting, setDeleting] = useState(false)
+  const [deleted, setDeleted] = useState(false)
 
   useEffect(() => {
     async function load() {
@@ -116,7 +120,30 @@ function VoicemailPlayer({ callId }: { callId: string }) {
     load()
   }, [callId, supabase])
 
+  // Spam and robocalls end up here like everything else; the route removes
+  // the audio and the row, and the realtime UPDATE on calls then drops the
+  // whole section. Until that arrives, say what happened.
+  async function remove() {
+    if (!voicemail || deleting) return
+    if (!window.confirm("Delete this recording? This cannot be undone.")) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/voicemails/${voicemail.id}`, { method: "DELETE" })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(body?.error ?? `Delete failed (${res.status})`)
+      }
+      setDeleted(true)
+      toast.success("Recording deleted")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete the recording")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   if (loading) return <Skeleton className="h-8 w-full max-w-sm" />
+  if (deleted) return <span className="text-xs text-muted-foreground">Recording deleted</span>
   if (!voicemail) return <span className="text-xs text-muted-foreground">No recording found</span>
 
   return (
@@ -126,6 +153,24 @@ function VoicemailPlayer({ callId }: { callId: string }) {
       <span className="text-xs text-muted-foreground tabular-nums">
         {formatDuration(voicemail.duration_seconds)}
       </span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 cursor-pointer text-muted-foreground hover:text-destructive"
+            disabled={deleting}
+            aria-label="Delete recording"
+            onClick={(e) => {
+              e.stopPropagation() // the row toggles open/closed on click
+              remove()
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Delete recording</TooltipContent>
+      </Tooltip>
     </div>
   )
 }
