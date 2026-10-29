@@ -115,3 +115,41 @@ export function segmentFromEvent(
     occurred_at: occurredAt ?? new Date().toISOString(),
   }
 }
+
+/**
+ * Which call directions get transcribed. Outbound is OFF unless
+ * `CALL_TRANSCRIPTION_OUTBOUND=true`: in the 30 days to 2026-10-30, outbound
+ * legs were 80% of the speech-to-text bill ($4.25 of $5.29), mostly long
+ * calls the team placed to suppliers and utilities.
+ */
+export function shouldTranscribeDirection(
+  direction: "inbound" | "outbound",
+  env: { CALL_TRANSCRIPTION_OUTBOUND?: string }
+): boolean {
+  if (direction === "inbound") return true
+  return env.CALL_TRANSCRIPTION_OUTBOUND === "true"
+}
+
+const DEFAULT_TRANSCRIPTION_CAP_MINUTES = 10
+
+/**
+ * Whether a call has been transcribed for long enough. Speech-to-text is
+ * billed per minute for as long as it runs, and a handful of very long calls
+ * (a 32-minute hold, 40-minute supplier calls) outweighed everything else.
+ * `CALL_TRANSCRIPTION_MAX_MINUTES` overrides the 10-minute default; `0` means
+ * no cap. A value that is not a number keeps the default rather than
+ * silently disabling the cap.
+ */
+export function transcriptionCapReached(input: {
+  startedAt: string | null | undefined
+  at: string
+  env: { CALL_TRANSCRIPTION_MAX_MINUTES?: string }
+}): boolean {
+  if (!input.startedAt) return false
+  const raw = input.env.CALL_TRANSCRIPTION_MAX_MINUTES
+  const parsed = raw === undefined || raw === "" ? NaN : Number(raw)
+  const capMinutes = Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_TRANSCRIPTION_CAP_MINUTES
+  if (capMinutes === 0) return false
+  const elapsedMs = Date.parse(input.at) - Date.parse(input.startedAt)
+  return elapsedMs > capMinutes * 60_000
+}

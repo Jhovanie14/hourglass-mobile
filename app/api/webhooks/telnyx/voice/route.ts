@@ -14,6 +14,7 @@ import {
   startAIAssistantOnCall,
   startAICallRecording,
   DEFAULT_GREETING,
+  stopCallTranscription,
 } from "@/lib/telnyx/voice-orchestrator"
 import {
   aiAgentSettings,
@@ -34,6 +35,8 @@ import {
   isTranscriptionEnabled,
   segmentFromEvent,
   type TranscriptionData,
+  shouldTranscribeDirection,
+  transcriptionCapReached,
 } from "@/lib/telnyx/transcription"
 import {
   getOnlineReachableAgents,
@@ -334,7 +337,8 @@ async function handleCallAnswered(supabase: SupabaseClient, payload: TelnyxCallP
   // finalizes it as `completed` (not `failed`).
   if (action === "mark_outbound_answered") {
     await markOutboundAnswered(supabase, payload.call_control_id)
-    if (isTranscriptionEnabled(process.env as Record<string, string | undefined>)) {
+    const env = process.env as Record<string, string | undefined>
+    if (isTranscriptionEnabled(env) && shouldTranscribeDirection("outbound", env)) {
       try {
         await startCallTranscription(payload.call_control_id)
       } catch (err) {
@@ -907,7 +911,7 @@ async function handleTranscription(
 ) {
   const { data: call } = await supabase
     .from("calls")
-    .select("id, direction, has_transcript")
+    .select("id, direction, has_transcript, started_at")
     .eq("telnyx_call_id", payload.call_control_id)
     .maybeSingle()
   if (!call) {
@@ -934,6 +938,22 @@ async function handleTranscription(
       .eq("id", call.id)
     if (flagError) {
       console.error("⚠️ Failed to set has_transcript flag:", flagError)
+    }
+  }
+
+  // Speech-to-text bills per minute for as long as it runs. The transcript
+  // events are the only heartbeat we get, so the cap is checked here: once a
+  // call runs past it, stop transcribing (the call itself carries on). A
+  // retry or a burst of events may issue the stop more than once; Telnyx
+  // simply rejects the extras.
+  const env = process.env as Record<string, string | undefined>
+  const at = occurredAt ?? new Date().toISOString()
+  if (transcriptionCapReached({ startedAt: call.started_at, at, env })) {
+    try {
+      await stopCallTranscription(payload.call_control_id)
+      console.log(`🎧 Transcription cap reached on call ${call.id}; stopped`)
+    } catch (err) {
+      console.error("⚠️ Failed to stop transcription at cap:", err)
     }
   }
 }

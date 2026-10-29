@@ -135,6 +135,16 @@ export async function startCallTranscription(callControlId: string): Promise<voi
   console.log(`🎧 Transcription start accepted (mode=${mode}) on ${callControlId}`)
 }
 
+/** Stop transcribing a leg. Used once a call passes the transcription cap —
+ *  the call itself carries on, only the per-minute speech-to-text ends. */
+export async function stopCallTranscription(callControlId: string): Promise<void> {
+  const telnyx = getTelnyxClient()
+  await withRetry(() =>
+    telnyx.calls.actions.stopTranscription(callControlId, { command_id: commandId() })
+  )
+  console.log(`🎧 Transcription stop accepted on ${callControlId}`)
+}
+
 /** Start the configured Telnyx AI Assistant speaking on an answered caller
  *  leg. The assistant's instructions/greeting reference {{brand_name}} (the
  *  spoken name, e.g. "The Launch Pad") — {{brand_label}} (the short code,

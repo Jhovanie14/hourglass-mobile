@@ -3,23 +3,30 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 // vi.mock is hoisted above imports, so the spies it references must come from
 // vi.hoisted (also hoisted) — a plain `const dial = vi.fn()` would be in the
 // temporal dead zone when the factory runs.
-const { dial, hangup, startTranscription } = vi.hoisted(() => ({
+const { dial, hangup, startTranscription, stopTranscription } = vi.hoisted(() => ({
   dial: vi.fn(),
   hangup: vi.fn(),
   startTranscription: vi.fn(),
+  stopTranscription: vi.fn(),
 }))
 vi.mock("./client", () => ({
-  getTelnyxClient: () => ({ calls: { dial, actions: { hangup, startTranscription } } }),
+  getTelnyxClient: () => ({ calls: { dial, actions: { hangup, startTranscription, stopTranscription } } }),
   withRetry: (fn: () => unknown) => fn(),
 }))
 
-import { dialAgentLeg, hangupLeg, startCallTranscription } from "./voice-orchestrator"
+import {
+  dialAgentLeg,
+  hangupLeg,
+  startCallTranscription,
+  stopCallTranscription,
+} from "./voice-orchestrator"
 import { decodeClientState } from "./client-state"
 
 beforeEach(() => {
   dial.mockReset()
   hangup.mockReset()
   startTranscription.mockReset()
+  stopTranscription.mockReset()
   process.env.TELNYX_VOICE_APP_ID = "app-1"
   delete process.env.CALL_TRANSCRIPTION_MODE
 })
@@ -121,5 +128,18 @@ describe("startCallTranscription", () => {
     const [, body] = startTranscription.mock.calls[0]
     expect(body.transcription_engine).toBe("Telnyx")
     expect(body.transcription_tracks).toBe("inbound")
+  })
+})
+
+describe("stopCallTranscription", () => {
+  it("issues transcription_stop on the leg with an idempotency key", async () => {
+    stopTranscription.mockResolvedValue({})
+
+    await stopCallTranscription("a-leg-9")
+
+    expect(stopTranscription).toHaveBeenCalledTimes(1)
+    const [legId, body] = stopTranscription.mock.calls[0]
+    expect(legId).toBe("a-leg-9")
+    expect(typeof body.command_id).toBe("string")
   })
 })

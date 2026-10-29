@@ -145,3 +145,48 @@ describe("transcriptionStartBody", () => {
     expect("transcription_engine_config" in body).toBe(false)
   })
 })
+
+// Added 2026-10-30 to cut the speech-to-text line on the Telnyx bill: 80% of
+// it was outbound calls, and the rest was dominated by a few very long calls.
+import { shouldTranscribeDirection, transcriptionCapReached } from "./transcription"
+
+describe("shouldTranscribeDirection", () => {
+  it("transcribes inbound calls by default", () => {
+    expect(shouldTranscribeDirection("inbound", {})).toBe(true)
+  })
+  it("does not transcribe outbound calls by default", () => {
+    expect(shouldTranscribeDirection("outbound", {})).toBe(false)
+  })
+  it("transcribes outbound calls only when explicitly switched on", () => {
+    expect(shouldTranscribeDirection("outbound", { CALL_TRANSCRIPTION_OUTBOUND: "true" })).toBe(true)
+    expect(shouldTranscribeDirection("outbound", { CALL_TRANSCRIPTION_OUTBOUND: "yes" })).toBe(false)
+  })
+})
+
+describe("transcriptionCapReached", () => {
+  const startedAt = "2026-10-30T10:00:00.000Z"
+  const minutesLater = (m: number) => new Date(Date.parse(startedAt) + m * 60_000).toISOString()
+
+  it("is not reached before the default 10 minutes", () => {
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(9.9), env: {} })).toBe(false)
+  })
+  it("is reached once the call passes the default 10 minutes", () => {
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(10.1), env: {} })).toBe(true)
+  })
+  it("honours a custom cap from the env", () => {
+    const env = { CALL_TRANSCRIPTION_MAX_MINUTES: "3" }
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(2.9), env })).toBe(false)
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(3.1), env })).toBe(true)
+  })
+  it("never caps when the env sets 0", () => {
+    const env = { CALL_TRANSCRIPTION_MAX_MINUTES: "0" }
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(600), env })).toBe(false)
+  })
+  it("falls back to the default cap on a value that is not a number", () => {
+    const env = { CALL_TRANSCRIPTION_MAX_MINUTES: "ten" }
+    expect(transcriptionCapReached({ startedAt, at: minutesLater(10.1), env })).toBe(true)
+  })
+  it("cannot be reached when the call has no start time yet", () => {
+    expect(transcriptionCapReached({ startedAt: null, at: minutesLater(60), env: {} })).toBe(false)
+  })
+})
