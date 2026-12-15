@@ -221,6 +221,7 @@ async function handleMessageReceived(
   // Mobile push fan-out (data-only FCM; never throws — see lib/push.ts).
   await sendSmsPushToAgents(supabase, {
     conversationId: conversation.id,
+    phoneNumberId: phoneNumber.id,
     title: `${phoneNumber.label} — new message`,
     body: `${fromNumber}: ${messageText?.slice(0, 80) ?? "[Media]"}`,
   })
