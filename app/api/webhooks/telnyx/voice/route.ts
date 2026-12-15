@@ -232,7 +232,10 @@ async function handleCallInitiated(supabase: SupabaseClient, payload: TelnyxCall
     return
   }
 
-  const agents = await getOnlineReachableAgents(supabase)
+  // Only members allowed on this line are rung. If everyone online is
+  // restricted to other lines, this is empty and the call takes the same
+  // "no agents" path as an empty office.
+  const agents = await getOnlineReachableAgents(supabase, phoneNumber.id)
 
   if (agents.length === 0) {
     await answerWithAIOrVoicemail(supabase, {

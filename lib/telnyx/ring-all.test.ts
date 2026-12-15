@@ -13,6 +13,7 @@ type Errs = {
   presence?: unknown
   devices?: unknown
   creds?: unknown
+  restrictions?: unknown
   claim?: unknown
   legsRead?: unknown
   insert?: unknown
@@ -25,6 +26,7 @@ function makeAdmin(opts: {
   online?: { user_id: string }[]
   devices?: { user_id: string }[]
   creds?: { user_id: string; sip_username: string }[]
+  restrictions?: { user_id: string; phone_number_ids: string[] }[]
   claimRows?: { id: string }[]
   ringing?: { agent_leg_id: string }[]
   answered?: { agent_leg_id: string }[]
@@ -47,6 +49,11 @@ function makeAdmin(opts: {
 
   const credsIn = vi.fn().mockResolvedValue({ data: opts.creds ?? [], error: e.creds ?? null })
   const credsSelect = vi.fn(() => ({ in: credsIn }))
+
+  // line_restrictions: select("user_id, phone_number_ids") awaited directly
+  const restrictionsSelect = vi
+    .fn()
+    .mockResolvedValue({ data: opts.restrictions ?? [], error: e.restrictions ?? null })
 
   // calls UPDATE ... eq ... eq ... select  (claimCall)
   const claimSelect = vi.fn().mockResolvedValue({ data: opts.claimRows ?? [], error: e.claim ?? null })
@@ -79,6 +86,7 @@ function makeAdmin(opts: {
     if (table === "agent_presence") return { select: presenceSelect }
     if (table === "agent_devices") return { select: devicesSelect }
     if (table === "agent_sip_credentials") return { select: credsSelect }
+    if (table === "line_restrictions") return { select: restrictionsSelect }
     if (table === "calls") return { update }
     if (table === "call_agent_legs") return { insert, select: legsSelect, update: legUpdate }
     throw new Error("unexpected table " + table)
@@ -99,25 +107,78 @@ function makeAdmin(opts: {
 }
 
 describe("getOnlineReachableAgents", () => {
+
+  // Line restrictions: a member limited to some lines is never dialed for
+  // another line, and an unknown line reaches unrestricted members only.
+  describe("line restrictions", () => {
+    const fixture = () =>
+      makeAdmin({
+        online: [{ user_id: "a" }, { user_id: "tlp" }],
+        creds: [
+          { user_id: "a", sip_username: "A" },
+          { user_id: "tlp", sip_username: "T" },
+        ],
+        restrictions: [{ user_id: "tlp", phone_number_ids: ["L1"] }],
+      })
+
+    it("drops an agent restricted to another line", async () => {
+      const admin = fixture()
+      await getOnlineReachableAgents(admin.client, "L2", new Date())
+      expect(admin.credsIn.mock.calls[0][1]).toEqual(["a"])
+    })
+
+    it("keeps a restricted agent on their own line", async () => {
+      const admin = fixture()
+      await getOnlineReachableAgents(admin.client, "L1", new Date())
+      expect([...(admin.credsIn.mock.calls[0][1] as string[])].sort()).toEqual(["a", "tlp"])
+    })
+
+    it("offers only unrestricted agents when the line is unknown", async () => {
+      const admin = fixture()
+      await getOnlineReachableAgents(admin.client, null, new Date())
+      expect(admin.credsIn.mock.calls[0][1]).toEqual(["a"])
+    })
+
+    it("returns [] when the only online agent is restricted to another line", async () => {
+      const admin = makeAdmin({
+        online: [{ user_id: "tlp" }],
+        creds: [{ user_id: "tlp", sip_username: "T" }],
+        restrictions: [{ user_id: "tlp", phone_number_ids: ["L1"] }],
+      })
+      expect(await getOnlineReachableAgents(admin.client, "L2", new Date())).toEqual([])
+      expect(admin.credsIn).not.toHaveBeenCalled()
+    })
+
+    it("throws when the restriction read errors, never returning the unfiltered list", async () => {
+      const admin = makeAdmin({
+        online: [{ user_id: "a" }],
+        creds: [{ user_id: "a", sip_username: "A" }],
+        errors: { restrictions: new Error("restrictions boom") },
+      })
+      await expect(getOnlineReachableAgents(admin.client, "L1", new Date())).rejects.toThrow(
+        /restrictions boom/
+      )
+    })
+  })
   it("returns only online agents that also have a credential", async () => {
     const admin = makeAdmin({
       online: [{ user_id: "a" }, { user_id: "b" }],
       creds: [{ user_id: "a", sip_username: "gencredA" }],
     })
-    const result = await getOnlineReachableAgents(admin.client, new Date())
+    const result = await getOnlineReachableAgents(admin.client, "L1", new Date())
     expect(result).toEqual([{ userId: "a", sipUsername: "gencredA" }])
   })
 
   it("returns [] when nobody is online (and does not query credentials)", async () => {
     const admin = makeAdmin({ online: [], creds: [{ user_id: "a", sip_username: "x" }] })
-    const result = await getOnlineReachableAgents(admin.client, new Date())
+    const result = await getOnlineReachableAgents(admin.client, "L1", new Date())
     expect(result).toEqual([])
     expect(admin.credsIn).not.toHaveBeenCalled()
   })
 
   it("throws when the presence read errors", async () => {
     const admin = makeAdmin({ errors: { presence: new Error("presence boom") } })
-    await expect(getOnlineReachableAgents(admin.client, new Date())).rejects.toThrow(/presence boom/)
+    await expect(getOnlineReachableAgents(admin.client, "L1", new Date())).rejects.toThrow(/presence boom/)
   })
 
   it("throws when the credential read errors", async () => {
@@ -125,7 +186,7 @@ describe("getOnlineReachableAgents", () => {
       online: [{ user_id: "a" }],
       errors: { creds: new Error("creds boom") },
     })
-    await expect(getOnlineReachableAgents(admin.client, new Date())).rejects.toThrow(/creds boom/)
+    await expect(getOnlineReachableAgents(admin.client, "L1", new Date())).rejects.toThrow(/creds boom/)
   })
 
   // Mobile availability: a backgrounded phone can't heartbeat (Android
@@ -141,7 +202,7 @@ describe("getOnlineReachableAgents", () => {
       ],
     })
 
-    const result = await getOnlineReachableAgents(admin.client, new Date())
+    const result = await getOnlineReachableAgents(admin.client, "L1", new Date())
 
     const askedIds = admin.credsIn.mock.calls[0][1] as string[]
     expect([...askedIds].sort()).toEqual(["mobile-agent", "web-agent"])
@@ -158,7 +219,7 @@ describe("getOnlineReachableAgents", () => {
       creds: [{ user_id: "agent-1", sip_username: "sip-1" }],
     })
 
-    const result = await getOnlineReachableAgents(admin.client, new Date())
+    const result = await getOnlineReachableAgents(admin.client, "L1", new Date())
 
     expect(admin.credsIn.mock.calls[0][1]).toEqual(["agent-1"])
     expect(result).toEqual([{ userId: "agent-1", sipUsername: "sip-1" }])
@@ -171,7 +232,7 @@ describe("getOnlineReachableAgents", () => {
       creds: [{ user_id: "mobile-agent", sip_username: "sip-mobile" }],
     })
 
-    const result = await getOnlineReachableAgents(admin.client, new Date())
+    const result = await getOnlineReachableAgents(admin.client, "L1", new Date())
 
     expect(result).toEqual([{ userId: "mobile-agent", sipUsername: "sip-mobile" }])
   })
@@ -181,7 +242,7 @@ describe("getOnlineReachableAgents", () => {
       online: [{ user_id: "a" }],
       errors: { devices: new Error("devices boom") },
     })
-    await expect(getOnlineReachableAgents(admin.client, new Date())).rejects.toThrow(/devices boom/)
+    await expect(getOnlineReachableAgents(admin.client, "L1", new Date())).rejects.toThrow(/devices boom/)
   })
 })
 
