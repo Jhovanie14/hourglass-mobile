@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Phone,
   PhoneIncoming,
+  ShieldCheck,
   UserPlus,
   Users,
 } from "lucide-react"
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
 
 const ADMIN_NAV_ITEMS = [
   { label: "Invite user", href: "/dashboard/invite", icon: UserPlus },
+  { label: "Members", href: "/dashboard/settings/members", icon: ShieldCheck },
   {
     label: "Phone numbers",
     href: "/dashboard/settings/phone-numbers",
