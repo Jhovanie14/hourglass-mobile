@@ -70,36 +70,51 @@ grant execute on function public.line_allowed(uuid) to authenticated;
 -- so for an unrestricted member (the functions return "allowed") nothing
 -- changes. FOR ALL covers reads and writes: a restricted member cannot insert
 -- or update a row on another line either.
+--
+-- Every policy starts with "not (select is_line_restricted())". Wrapped in a
+-- SELECT it is evaluated once per statement, so an unrestricted member pays
+-- one cheap lookup per query instead of a function call per row.
 -- ---------------------------------------------------------------------------
 drop policy if exists "Line restriction" on public.phone_numbers;
 create policy "Line restriction" on public.phone_numbers
   as restrictive for all to authenticated
-  using (public.line_allowed(id))
-  with check (public.line_allowed(id));
+  using (not (select public.is_line_restricted()) or public.line_allowed(id))
+  with check (not (select public.is_line_restricted()) or public.line_allowed(id));
 
 drop policy if exists "Line restriction" on public.calls;
 create policy "Line restriction" on public.calls
   as restrictive for all to authenticated
-  using (public.line_allowed(phone_number_id))
-  with check (public.line_allowed(phone_number_id));
+  using (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id))
+  with check (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id));
 
 drop policy if exists "Line restriction" on public.conversations;
 create policy "Line restriction" on public.conversations
   as restrictive for all to authenticated
-  using (public.line_allowed(phone_number_id))
-  with check (public.line_allowed(phone_number_id));
+  using (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id))
+  with check (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id));
 
 drop policy if exists "Line restriction" on public.messages;
+-- A message carries its own line AND a conversation. Checking only the line
+-- would let a restricted member pair a line they may use with another line's
+-- conversation id and write into that brand's thread, so a new or changed
+-- message must also sit in a conversation on the same line.
 create policy "Line restriction" on public.messages
   as restrictive for all to authenticated
-  using (public.line_allowed(phone_number_id))
-  with check (public.line_allowed(phone_number_id));
+  using (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id))
+  with check (
+    not (select public.is_line_restricted())
+    or (public.line_allowed(phone_number_id)
+        and exists (
+          select 1 from public.conversations v
+           where v.id = conversation_id
+             and v.phone_number_id = messages.phone_number_id))
+  );
 
 drop policy if exists "Line restriction" on public.contacts;
 create policy "Line restriction" on public.contacts
   as restrictive for all to authenticated
-  using (public.line_allowed(phone_number_id))
-  with check (public.line_allowed(phone_number_id));
+  using (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id))
+  with check (not (select public.is_line_restricted()) or public.line_allowed(phone_number_id));
 
 -- Children of a call follow the call. The subquery runs with the caller's
 -- rights, so it inherits the calls rule above.
@@ -185,6 +200,21 @@ drop policy if exists "Authenticated can read voicemail objects" on storage.obje
 --   insert into public.conversations (phone_number_id, contact_number)
 --     values ('<OTHER_LINE_UUID>', '+15550000000');
 -- rollback;
+--
+-- Same again for a message that pairs the allowed line with another line's
+-- conversation (OTHER_CONVERSATION_UUID: any conversation on OTHER_LINE_UUID).
+-- Expect: new row violates row-level security policy.
+-- begin;
+--   set local role authenticated;
+--   set local request.jwt.claims = '{"sub":"<RESTRICTED_USER_UUID>","role":"authenticated"}';
+--   insert into public.messages (conversation_id, phone_number_id, direction, body, status)
+--     values ('<OTHER_CONVERSATION_UUID>', '<LINE_UUID>', 'outbound', 'test', 'queued');
+-- rollback;
+--
+-- Cost check for existing members: as an UNRESTRICTED member, run
+--   explain analyze select count(*) from public.calls;
+-- The plan should show is_line_restricted() once as an InitPlan, not a
+-- line_allowed() filter evaluated on every row.
 --
 -- Then repeat the SELECT with an UNRESTRICTED member's id: every count must
 -- equal the table's real total.

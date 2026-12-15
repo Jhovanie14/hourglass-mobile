@@ -91,6 +91,21 @@ export async function sendMessageWithClient(
     }
   }
 
+  // The conversation must be on the line we are sending from. Without this, a
+  // caller could pair a line they may use with another line's conversation id
+  // and post into that brand's thread. With a member-scoped client, RLS also
+  // hides conversations on lines the member is restricted from, so those read
+  // as missing here.
+  const { data: conversation, error: convError } = await db
+    .from("conversations")
+    .select("phone_number_id")
+    .eq("id", conversationId)
+    .maybeSingle()
+
+  if (convError || !conversation || conversation.phone_number_id !== phoneNumberId) {
+    return { ok: false, error: "Conversation not found." }
+  }
+
   // The number we send FROM (the inbox's own phone number).
   const { data: phoneNumber, error: pnError } = await db
     .from("phone_numbers")

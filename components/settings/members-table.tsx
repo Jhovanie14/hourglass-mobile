@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Loader2, Pencil, Users } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { lineEditState } from "@/lib/line-access"
 import {
   Dialog,
   DialogContent,
@@ -218,7 +219,10 @@ export function MembersTable({
           </TableHeader>
           <TableBody>
             {members.map((m) => {
-              const isAdminMember = m.role === "admin"
+              // "stale" = an admin who still has a restriction from before
+              // they were promoted. It still filters their calls, so it is
+              // shown with a warning and stays editable so it can be cleared.
+              const editState = lineEditState(m.role, m.lineIds)
               return (
                 <TableRow key={m.id}>
                   <TableCell>
@@ -243,9 +247,15 @@ export function MembersTable({
                   </TableCell>
                   <TableCell>
                     <LinesCell member={m} lines={lines} />
+                    {editState === "stale" && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        This admin is still limited to these lines. Edit and
+                        choose All lines to remove the limit.
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell className="text-right">
-                    {isAdminMember ? (
+                    {editState === "locked" ? (
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span className="text-xs text-muted-foreground">

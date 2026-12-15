@@ -4,6 +4,7 @@ import {
   getAllowedLineIds,
   getUsersBlockedFromLine,
   isLineAllowed,
+  lineEditState,
   parentCallLineId,
   resolveLineIdForLabel,
   validateRestriction,
@@ -187,5 +188,21 @@ describe("parentCallLineId", () => {
     expect(parentCallLineId(null)).toBeNull()
     expect(parentCallLineId(undefined)).toBeNull()
     expect(parentCallLineId([])).toBeNull()
+  })
+})
+
+describe("lineEditState", () => {
+  it("lets an admin's lines be edited when a restriction row was left behind", () => {
+    // Restricted as an agent, then promoted in the Supabase dashboard: the row
+    // still filters their calls, so the admin screen must offer to clear it.
+    expect(lineEditState("admin", ["L1"])).toBe("stale")
+  })
+  it("locks an admin who has no restriction", () => {
+    expect(lineEditState("admin", null)).toBe("locked")
+  })
+  it("lets anyone else be edited", () => {
+    expect(lineEditState("agent", null)).toBe("editable")
+    expect(lineEditState("agent", ["L1"])).toBe("editable")
+    expect(lineEditState(null, null)).toBe("editable")
   })
 })

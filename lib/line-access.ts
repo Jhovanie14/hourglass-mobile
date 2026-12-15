@@ -97,6 +97,23 @@ export async function resolveLineIdForLabel(
   return matches.length === 1 ? matches[0].id : null
 }
 
+/**
+ * What the Members screen offers for a member's lines.
+ *  - "editable": anyone who is not an admin.
+ *  - "locked":   an admin with no restriction — admins always have every line.
+ *  - "stale":    an admin who still has a restriction row, left over from
+ *                before they were promoted (roles are changed in the Supabase
+ *                dashboard). The row still filters their calls, so the screen
+ *                must show it and let it be cleared.
+ */
+export function lineEditState(
+  role: string | null,
+  lineIds: string[] | null
+): "editable" | "locked" | "stale" {
+  if (role !== "admin") return "editable"
+  return lineIds === null ? "locked" : "stale"
+}
+
 /** Checks an admin's choice before it is saved. `lineIds: null` = All lines. */
 export function validateRestriction(input: {
   targetRole: string | null

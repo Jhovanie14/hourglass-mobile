@@ -153,10 +153,16 @@ table, `for all to authenticated`, with the same expression as `using` and
 
 | Table | Expression |
 |---|---|
-| `phone_numbers` | `line_allowed(id)` |
-| `calls`, `conversations`, `messages`, `contacts` | `line_allowed(phone_number_id)` |
+| `phone_numbers` | `not is_line_restricted() or line_allowed(id)` |
+| `calls`, `conversations`, `contacts` | `not is_line_restricted() or line_allowed(phone_number_id)` |
+| `messages` | as `calls`; its `with check` also requires the message's conversation to be on the same line (added after review: otherwise a restricted member could write into another line's thread) |
 | `voicemails`, `call_transcript_segments` | `not is_line_restricted() or exists (select 1 from calls c where c.id = call_id)` |
 | `notifications` | `not is_line_restricted() or` the linked call (types `missed_call`, `voicemail`) or conversation (type `unread_message`) is visible; unknown types are hidden from restricted members |
+
+Every expression starts with `not (select is_line_restricted())`, which Postgres
+evaluates once per statement, so unrestricted members do not pay a function call
+per row (added after review). `sendMessageWithClient` makes the same
+conversation-on-the-same-line check in code, for every caller.
 
 The child-table subqueries run with the caller's rights, so they inherit the
 `calls` / `conversations` rule. Because the policy covers writes too, a
