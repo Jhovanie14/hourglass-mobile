@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("@/lib/auth", () => ({ getRequestUserId: vi.fn() }))
+vi.mock("@/lib/line-access", async (orig) => ({
+  ...(await orig<typeof import("@/lib/line-access")>()),
+  getAllowedLineIds: vi.fn(),
+}))
 
 const maybeSingle = vi.fn()
 const createSignedUrl = vi.fn()
@@ -15,6 +19,7 @@ vi.mock("@/lib/admin", () => ({
 
 import { GET } from "./route"
 import { getRequestUserId } from "@/lib/auth"
+import { getAllowedLineIds } from "@/lib/line-access"
 
 const params = Promise.resolve({ id: "vm-1" })
 
@@ -30,10 +35,62 @@ function bearerRequest(url = "http://test/api/voicemails/vm-1/audio?format=json"
 describe("/api/voicemails/[id]/audio", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getAllowedLineIds).mockResolvedValue(null)
     maybeSingle.mockResolvedValue({ data: { storage_path: "vm-1.mp3", recording_url: null } })
     createSignedUrl.mockResolvedValue({
       data: { signedUrl: "https://storage.example/vm-1.mp3?token=abc" },
       error: null,
+    })
+  })
+
+  describe("line restrictions", () => {
+    beforeEach(() => {
+      vi.mocked(getRequestUserId).mockResolvedValue("user-1")
+      maybeSingle.mockResolvedValue({
+        data: { storage_path: "vm-1.mp3", recording_url: null, calls: { phone_number_id: "L1" } },
+      })
+    })
+
+    it("serves a voicemail on a line the member is allowed", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L1"])
+      const res = await GET(bearerRequest(), { params })
+      expect(res.status).toBe(200)
+    })
+
+    it("404s, signing nothing, for a voicemail on another line", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L2"])
+      const res = await GET(bearerRequest(), { params })
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual({ error: "Not found" })
+      expect(createSignedUrl).not.toHaveBeenCalled()
+    })
+
+    it("does not hand a restricted member the Telnyx URL of another line's voicemail", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L2"])
+      maybeSingle.mockResolvedValue({
+        data: {
+          storage_path: null,
+          recording_url: "https://telnyx.example/rec.mp3",
+          calls: { phone_number_id: "L1" },
+        },
+      })
+      const res = await GET(bearerRequest(), { params })
+      expect(res.status).toBe(404)
+    })
+
+    it("reads the line when the joined call arrives as a one-element array", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L1"])
+      maybeSingle.mockResolvedValue({
+        data: { storage_path: "vm-1.mp3", recording_url: null, calls: [{ phone_number_id: "L1" }] },
+      })
+      expect((await GET(bearerRequest(), { params })).status).toBe(200)
+    })
+
+    it("500s, signing nothing, when the restriction lookup fails", async () => {
+      vi.mocked(getAllowedLineIds).mockRejectedValue(new Error("db down"))
+      const res = await GET(bearerRequest(), { params })
+      expect(res.status).toBe(500)
+      expect(createSignedUrl).not.toHaveBeenCalled()
     })
   })
 

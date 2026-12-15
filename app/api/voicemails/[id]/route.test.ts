@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("@/lib/auth", () => ({ getRequestUserId: vi.fn() }))
+vi.mock("@/lib/line-access", async (orig) => ({
+  ...(await orig<typeof import("@/lib/line-access")>()),
+  getAllowedLineIds: vi.fn(),
+}))
 
 // One voicemail row, one stored object, one calls flag — the three things a
 // delete has to clean up, each behind its own mock so a test can fail one.
@@ -25,6 +29,7 @@ vi.mock("@/lib/admin", () => ({
 
 import { DELETE } from "./route"
 import { getRequestUserId } from "@/lib/auth"
+import { getAllowedLineIds } from "@/lib/line-access"
 
 const params = Promise.resolve({ id: "vm-1" })
 const request = () =>
@@ -34,12 +39,51 @@ describe("DELETE /api/voicemails/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(getRequestUserId).mockResolvedValue("user-1")
+    vi.mocked(getAllowedLineIds).mockResolvedValue(null)
     maybeSingle.mockResolvedValue({
       data: { id: "vm-1", call_id: "call-1", storage_path: "call-1.mp3" },
     })
     remove.mockResolvedValue({ data: [{ name: "call-1.mp3" }], error: null })
     deleteEq.mockResolvedValue({ error: null })
     updateEq.mockResolvedValue({ error: null })
+  })
+
+  describe("line restrictions", () => {
+    beforeEach(() => {
+      maybeSingle.mockResolvedValue({
+        data: {
+          id: "vm-1",
+          call_id: "call-1",
+          storage_path: "call-1.mp3",
+          calls: { phone_number_id: "L1" },
+        },
+      })
+    })
+
+    it("deletes a voicemail on a line the member is allowed", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L1"])
+      const res = await DELETE(request(), { params })
+      expect(res.status).toBe(200)
+      expect(deleteEq).toHaveBeenCalledWith("id", "vm-1")
+    })
+
+    it("404s, removing nothing, for a voicemail on another line", async () => {
+      vi.mocked(getAllowedLineIds).mockResolvedValue(["L2"])
+      const res = await DELETE(request(), { params })
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual({ error: "Not found" })
+      expect(remove).not.toHaveBeenCalled()
+      expect(deleteEq).not.toHaveBeenCalled()
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it("500s, removing nothing, when the restriction lookup fails", async () => {
+      vi.mocked(getAllowedLineIds).mockRejectedValue(new Error("db down"))
+      const res = await DELETE(request(), { params })
+      expect(res.status).toBe(500)
+      expect(remove).not.toHaveBeenCalled()
+      expect(deleteEq).not.toHaveBeenCalled()
+    })
   })
 
   it("401s when the request carries no usable credentials", async () => {

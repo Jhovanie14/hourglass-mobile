@@ -1,6 +1,7 @@
 import { getRequestUserId } from "@/lib/auth"
 import { createAdminClient } from "@/lib/admin"
 import { getOrCreateConversationWithClient } from "@/lib/messaging"
+import { getAllowedLineIds, isLineAllowed } from "@/lib/line-access"
 
 export const runtime = "nodejs"
 
@@ -30,8 +31,20 @@ export async function POST(req: Request) {
     )
   }
 
+  // The admin client bypasses RLS, so the member's line restriction is checked
+  // by hand. A disallowed line answers like a missing one.
+  const admin = createAdminClient()
+  try {
+    if (!isLineAllowed(await getAllowedLineIds(admin, userId), phoneNumberId)) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+  } catch (err) {
+    console.error("⚠️ conversations: line restriction lookup failed:", err)
+    return Response.json({ error: "Could not open conversation" }, { status: 500 })
+  }
+
   const result = await getOrCreateConversationWithClient(
-    createAdminClient(),
+    admin,
     phoneNumberId,
     contactNumber
   )

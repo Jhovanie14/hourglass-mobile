@@ -32,6 +32,17 @@ export function isLineAllowed(
   return allowed.includes(lineId)
 }
 
+/**
+ * The line of a row's joined parent call. Supabase returns a to-one join as an
+ * object or a one-element array depending on how it infers the relationship,
+ * so both are read. Null when the call is missing.
+ */
+export function parentCallLineId(calls: unknown): string | null {
+  const call = Array.isArray(calls) ? calls[0] : calls
+  const id = (call as { phone_number_id?: unknown } | null | undefined)?.phone_number_id
+  return typeof id === "string" ? id : null
+}
+
 /** Restricted members whose list does not include the line. */
 export function blockedUserIds(rows: RestrictionRow[], lineId: string | null): Set<string> {
   return new Set(

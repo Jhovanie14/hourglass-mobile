@@ -4,6 +4,7 @@ import {
   getAllowedLineIds,
   getUsersBlockedFromLine,
   isLineAllowed,
+  parentCallLineId,
   resolveLineIdForLabel,
   validateRestriction,
 } from "./line-access"
@@ -172,5 +173,19 @@ describe("resolveLineIdForLabel", () => {
   it("throws when the read errors", async () => {
     const admin = makeLinesAdmin([], new Error("db down"))
     await expect(resolveLineIdForLabel(admin.client, "The Launch Pad")).rejects.toThrow(/db down/)
+  })
+})
+
+describe("parentCallLineId", () => {
+  it("reads the line from a joined call object", () => {
+    expect(parentCallLineId({ phone_number_id: "L1" })).toBe("L1")
+  })
+  it("reads the line from a one-element array", () => {
+    expect(parentCallLineId([{ phone_number_id: "L1" }])).toBe("L1")
+  })
+  it("is null when the call is missing", () => {
+    expect(parentCallLineId(null)).toBeNull()
+    expect(parentCallLineId(undefined)).toBeNull()
+    expect(parentCallLineId([])).toBeNull()
   })
 })

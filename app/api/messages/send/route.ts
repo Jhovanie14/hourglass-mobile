@@ -1,6 +1,7 @@
 import { getRequestUserId } from "@/lib/auth"
 import { createAdminClient } from "@/lib/admin"
 import { sendMessageWithClient } from "@/lib/messaging"
+import { getAllowedLineIds, isLineAllowed } from "@/lib/line-access"
 
 export const runtime = "nodejs"
 
@@ -36,7 +37,31 @@ export async function POST(req: Request) {
     )
   }
 
-  const result = await sendMessageWithClient(createAdminClient(), {
+  // The admin client bypasses RLS, so two things are checked by hand, and
+  // either failure answers like a missing conversation:
+  //  1. the member may use this line;
+  //  2. the conversation really is on this line — otherwise an allowed line in
+  //     the body could be used to write into another brand's conversation.
+  const admin = createAdminClient()
+  try {
+    if (!isLineAllowed(await getAllowedLineIds(admin, userId), phoneNumberId)) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+    const { data: conversation, error: convError } = await admin
+      .from("conversations")
+      .select("phone_number_id")
+      .eq("id", conversationId)
+      .maybeSingle()
+    if (convError) throw convError
+    if (!conversation || conversation.phone_number_id !== phoneNumberId) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+  } catch (err) {
+    console.error("⚠️ send: line check failed:", err)
+    return Response.json({ error: "Could not send message" }, { status: 500 })
+  }
+
+  const result = await sendMessageWithClient(admin, {
     conversationId,
     phoneNumberId,
     to,
