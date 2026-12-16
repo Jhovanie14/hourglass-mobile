@@ -1,6 +1,7 @@
 import { getRequestUserId } from "@/lib/auth"
 import { createAdminClient } from "@/lib/admin"
 import { upsertContactWithClient } from "@/lib/contacts"
+import { getAllowedLineIds, isLineAllowed } from "@/lib/line-access"
 
 export const runtime = "nodejs"
 
@@ -30,7 +31,19 @@ export async function POST(req: Request) {
     )
   }
 
-  const result = await upsertContactWithClient(createAdminClient(), {
+  // The admin client bypasses RLS, so the member's line restriction is checked
+  // by hand. A disallowed line answers like a missing one.
+  const admin = createAdminClient()
+  try {
+    if (!isLineAllowed(await getAllowedLineIds(admin, userId), phoneNumberId)) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+  } catch (err) {
+    console.error("⚠️ contacts: line restriction lookup failed:", err)
+    return Response.json({ error: "Could not save contact" }, { status: 500 })
+  }
+
+  const result = await upsertContactWithClient(admin, {
     phoneNumberId,
     contactNumber,
     name,

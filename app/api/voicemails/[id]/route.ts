@@ -1,5 +1,6 @@
 import { getRequestUserId } from "@/lib/auth"
 import { createAdminClient } from "@/lib/admin"
+import { getAllowedLineIds, isLineAllowed, parentCallLineId } from "@/lib/line-access"
 
 export const runtime = "nodejs"
 
@@ -22,10 +23,23 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const supabase = createAdminClient()
   const { data: vm } = await supabase
     .from("voicemails")
-    .select("id, call_id, storage_path")
+    .select("id, call_id, storage_path, calls(phone_number_id)")
     .eq("id", id)
     .maybeSingle()
   if (!vm) return Response.json({ error: "Not found" }, { status: 404 })
+
+  // The admin client bypasses RLS, so the member's line restriction is checked
+  // by hand against the call this voicemail belongs to, before anything is
+  // removed. Another line's voicemail answers exactly like a missing one.
+  try {
+    const allowed = await getAllowedLineIds(supabase, userId)
+    if (!isLineAllowed(allowed, parentCallLineId(vm.calls))) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+  } catch (err) {
+    console.error("⚠️ voicemail delete: line restriction lookup failed:", err)
+    return Response.json({ error: "Could not delete the voicemail" }, { status: 500 })
+  }
 
   // Old rows / upload fallback have no stored object — only the Telnyx URL.
   if (vm.storage_path) {

@@ -1,6 +1,7 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app"
 import { getMessaging } from "firebase-admin/messaging"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { getUsersBlockedFromLine } from "@/lib/line-access"
 
 type Db = SupabaseClient<any, any, any>
 
@@ -35,13 +36,28 @@ export function invalidTokenIndexes(responses: FcmResponse[]): number[] {
   )
 }
 
-type SmsPushInput = { conversationId: string; title: string; body: string }
+type SmsPushInput = {
+  conversationId: string
+  /** The line the text arrived on. Members restricted to other lines are skipped. */
+  phoneNumberId: string
+  title: string
+  body: string
+}
+
+type Device = { fcm_token: string; user_id: string }
+
+/** Tokens of the devices whose owner may see this line (pure — unit tested). */
+export function tokensForLine(devices: Device[], blocked: Set<string>): string[] {
+  return devices.filter((d) => !blocked.has(d.user_id)).map((d) => d.fcm_token)
+}
 
 /**
- * Data-only push to every registered agent device. Data-only (no
- * `notification` field) so the app's FirebaseMessagingService always gets
- * onMessageReceived — even backgrounded/killed — and renders it natively.
- * Never throws: push failure must not fail the Telnyx webhook.
+ * Data-only push to every registered agent device allowed on the line.
+ * Data-only (no `notification` field) so the app's FirebaseMessagingService
+ * always gets onMessageReceived — even backgrounded/killed — and renders it
+ * natively.
+ * Never throws: push failure must not fail the Telnyx webhook. That includes a
+ * failed line-restriction read, which sends nothing rather than everything.
  */
 export async function sendSmsPushToAgents(
   admin: Db,
@@ -52,10 +68,9 @@ export async function sendSmsPushToAgents(
 
     const { data: devices } = await admin
       .from("agent_devices")
-      .select("fcm_token")
-    const tokens = (devices ?? []).map(
-      (d: { fcm_token: string }) => d.fcm_token
-    )
+      .select("fcm_token, user_id")
+    const blocked = await getUsersBlockedFromLine(admin, input.phoneNumberId)
+    const tokens = tokensForLine((devices ?? []) as Device[], blocked)
     if (tokens.length === 0) return
 
     const res = await getMessaging().sendEachForMulticast({

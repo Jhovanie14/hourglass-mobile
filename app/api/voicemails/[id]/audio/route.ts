@@ -1,5 +1,6 @@
 import { getRequestUserId } from "@/lib/auth"
 import { createAdminClient } from "@/lib/admin"
+import { getAllowedLineIds, isLineAllowed, parentCallLineId } from "@/lib/line-access"
 
 export const runtime = "nodejs"
 
@@ -26,10 +27,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const supabase = createAdminClient()
   const { data: vm } = await supabase
     .from("voicemails")
-    .select("storage_path, recording_url")
+    .select("storage_path, recording_url, calls(phone_number_id)")
     .eq("id", id)
     .maybeSingle()
   if (!vm) return Response.json({ error: "Not found" }, { status: 404 })
+
+  // The admin client bypasses RLS, so the member's line restriction is checked
+  // by hand against the call this voicemail belongs to. Another line's
+  // voicemail answers exactly like a missing one.
+  try {
+    const allowed = await getAllowedLineIds(supabase, userId)
+    if (!isLineAllowed(allowed, parentCallLineId(vm.calls))) {
+      return Response.json({ error: "Not found" }, { status: 404 })
+    }
+  } catch (err) {
+    console.error("⚠️ voicemail audio: line restriction lookup failed:", err)
+    return Response.json({ error: "Could not load recording" }, { status: 500 })
+  }
 
   // Old rows / upload fallback: the Telnyx URL, which does not expire.
   if (!vm.storage_path) {

@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
-const { verifyTelnyxWebhook, getOnlineReachableAgents, createAdminClient } = vi.hoisted(
-  () => ({
+const { verifyTelnyxWebhook, getOnlineReachableAgents, createAdminClient, resolveLineIdForLabel } =
+  vi.hoisted(() => ({
     verifyTelnyxWebhook: vi.fn(),
     getOnlineReachableAgents: vi.fn(),
     createAdminClient: vi.fn(() => ({})),
-  })
-)
+    resolveLineIdForLabel: vi.fn(),
+  }))
 vi.mock("@/lib/telnyx/webhook", () => ({ verifyTelnyxWebhook }))
 vi.mock("@/lib/telnyx/ring-all", () => ({ getOnlineReachableAgents }))
 vi.mock("@/lib/admin", () => ({ createAdminClient }))
+vi.mock("@/lib/line-access", () => ({ resolveLineIdForLabel }))
 
 import { POST } from "./route"
 import { pricingText } from "@/lib/tlp-pricing"
@@ -35,6 +36,7 @@ beforeEach(() => {
   delete process.env.BB_COUPONS_URL
   verifyTelnyxWebhook.mockReturnValue(true)
   getOnlineReachableAgents.mockResolvedValue([])
+  resolveLineIdForLabel.mockResolvedValue("line-1")
 })
 
 afterEach(() => {
@@ -43,6 +45,27 @@ afterEach(() => {
 })
 
 describe("POST /api/webhooks/telnyx/ai/variables", () => {
+  // Line restrictions: transfer targets are looked up for the brand's line, so
+  // a member restricted to another line is never offered.
+  it("asks for agents on the resolved brand's line", async () => {
+    await POST(req())
+    expect(resolveLineIdForLabel).toHaveBeenCalledWith(expect.anything(), "THE LAUNCH PAD")
+    expect(getOnlineReachableAgents).toHaveBeenCalledWith(expect.anything(), "line-1")
+  })
+
+  it("asks for unrestricted agents only when the line cannot be resolved", async () => {
+    resolveLineIdForLabel.mockResolvedValue(null)
+    await POST(req())
+    expect(getOnlineReachableAgents).toHaveBeenCalledWith(expect.anything(), null)
+  })
+
+  it("falls back to no agents when the line lookup fails", async () => {
+    resolveLineIdForLabel.mockRejectedValue(new Error("db down"))
+    const body = await (await POST(req())).json()
+    expect(body.dynamic_variables.agents_available).toBe(false)
+    expect(getOnlineReachableAgents).not.toHaveBeenCalled()
+  })
+
   it("returns online agents as transfer targets, wrapped for Telnyx", async () => {
     getOnlineReachableAgents.mockResolvedValue([
       { userId: "u1", sipUsername: "gencred1" },

@@ -19,6 +19,7 @@
 import { createAdminClient } from "@/lib/admin"
 import { verifyTelnyxWebhook } from "@/lib/telnyx/webhook"
 import { getOnlineReachableAgents } from "@/lib/telnyx/ring-all"
+import { resolveLineIdForLabel } from "@/lib/line-access"
 import {
   FAIL_SAFE_VARIABLES,
   transferVariables,
@@ -114,7 +115,10 @@ export async function aiVariablesResponse(
 
   try {
     const supabase = createAdminClient()
-    const agents = await getOnlineReachableAgents(supabase)
+    // Transfer targets must be allowed on this brand's line. An unresolved
+    // line yields null, which offers unrestricted members only.
+    const lineId = await resolveLineIdForLabel(supabase, label)
+    const agents = await getOnlineReachableAgents(supabase, lineId)
     const presence = transferVariables(agents)
     console.log(
       `🤖 AI variables: agents_available=${presence.agents_available} targets=${presence.targets.length}`

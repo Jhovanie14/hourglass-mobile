@@ -4,6 +4,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/server"
 import { createAdminClient } from "@/lib/admin"
+import { validateRestriction } from "@/lib/line-access"
 
 export type ActionState = { error?: string; message?: string } | undefined
 
@@ -79,17 +80,69 @@ export async function inviteUser(
     return { error: "You do not have permission to invite users." }
   }
 
-  // 3. Send the invite using the admin (secret key) client.
-  const origin = (await headers()).get("origin")
   const admin = createAdminClient()
 
-  const { error } = await admin.auth.admin.inviteUserByEmail(email, {
+  // 3. Line access. "only" limits the new member to the ticked lines; anything
+  // else (including the field being absent) means all lines. Checked BEFORE
+  // the invite goes out, so a bad choice never produces an account.
+  const restrictLines = formData.get("lineMode") === "only"
+  const lineIds = restrictLines
+    ? [...new Set(formData.getAll("lines").map(String).filter(Boolean))]
+    : null
+
+  if (lineIds !== null) {
+    const { data: lines, error: linesError } = await admin
+      .from("phone_numbers")
+      .select("id")
+    if (linesError) {
+      return { error: "Could not load phone lines. Try again." }
+    }
+    const check = validateRestriction({
+      targetRole: role,
+      lineIds,
+      knownLineIds: ((lines ?? []) as { id: string }[]).map((l) => l.id),
+    })
+    if (!check.ok) return { error: check.error }
+  }
+
+  // 4. Send the invite using the admin (secret key) client.
+  const origin = (await headers()).get("origin")
+
+  const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo: `${origin}/auth/confirm?next=/auth/set-password`,
     data: { role }, // ← add this line
   })
 
   if (error) {
     return { error: error.message }
+  }
+
+  // 5. Save the restriction now, while the account cannot be used yet. A member
+  // with no row sees every line, so if the row cannot be saved the invite is
+  // withdrawn rather than leaving an unrestricted account behind.
+  if (lineIds !== null) {
+    const newUserId = invited?.user?.id
+    const { error: restrictionError } = newUserId
+      ? await admin.from("line_restrictions").insert({
+          user_id: newUserId,
+          phone_number_ids: lineIds,
+          updated_by: caller.sub as string,
+        })
+      : { error: new Error("Invite returned no user id") }
+
+    if (restrictionError) {
+      console.error("⚠️ Invite: could not save line restriction:", restrictionError)
+      if (newUserId) {
+        const { error: deleteError } = await admin.auth.admin.deleteUser(newUserId)
+        if (deleteError) {
+          console.error("⚠️ Invite: could not withdraw the invited user:", deleteError)
+          return {
+            error: `Could not save line access for ${email}, and could not withdraw the invite. Set their lines under Members before they sign in.`,
+          }
+        }
+      }
+      return { error: "Invite cancelled: could not save line access. Try again." }
+    }
   }
 
   return { message: `Invitation sent to ${email}.` }

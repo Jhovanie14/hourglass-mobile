@@ -1,11 +1,34 @@
 "use client"
 
-import { useActionState, useEffect, useRef } from "react"
-import { inviteUser } from "../actions"
+import { useActionState, useEffect, useRef, useState } from "react"
+import { inviteUser, type ActionState } from "../actions"
+import {
+  LineAccessFields,
+  type LineMode,
+  type LineOption,
+} from "@/components/settings/line-access-fields"
 
-export function InviteForm() {
-  const [state, action, pending] = useActionState(inviteUser, undefined)
+export function InviteForm({ lines }: { lines: LineOption[] }) {
   const formRef = useRef<HTMLFormElement>(null)
+  const [role, setRole] = useState("agent")
+  const [lineMode, setLineMode] = useState<LineMode>("all")
+  const [selectedLines, setSelectedLines] = useState<string[]>([])
+
+  // Wraps the server action so the controlled fields go back to their defaults
+  // after a successful invite. Done here, not in an effect, so a failed invite
+  // keeps the admin's choices on screen.
+  const [state, action, pending] = useActionState(
+    async (prev: ActionState, formData: FormData) => {
+      const result = await inviteUser(prev, formData)
+      if (result?.message) {
+        setRole("agent")
+        setLineMode("all")
+        setSelectedLines([])
+      }
+      return result
+    },
+    undefined
+  )
 
   // Clear the field after a successful invite.
   useEffect(() => {
@@ -13,6 +36,11 @@ export function InviteForm() {
       formRef.current?.reset()
     }
   }, [state?.message])
+
+  // Admins always have every line, so the choice only applies to agents. The
+  // server checks this too; this just keeps an impossible choice off the form.
+  const showLines = role !== "admin"
+  const blocked = showLines && lineMode === "only" && selectedLines.length === 0
 
   return (
     <form ref={formRef} action={action} className="space-y-4">
@@ -40,11 +68,28 @@ export function InviteForm() {
         >
           Role
         </label>
-        <select name="role" defaultValue="agent" className="w-full rounded-lg border border-border/60 bg-background/80 px-3.5 py-2.5 text-sm text-foreground transition-all focus:border-primary/60 focus:ring-2 focus:ring-primary/40 focus:outline-none">
+        <select
+          id="role"
+          name="role"
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+          className="w-full rounded-lg border border-border/60 bg-background/80 px-3.5 py-2.5 text-sm text-foreground transition-all focus:border-primary/60 focus:ring-2 focus:ring-primary/40 focus:outline-none">
           <option value="agent">Agent</option>
           <option value="admin">Admin</option>
         </select>
       </div>
+
+      {showLines && (
+        <LineAccessFields
+          idPrefix="invite-lines"
+          lines={lines}
+          mode={lineMode}
+          selected={selectedLines}
+          onModeChange={setLineMode}
+          onSelectedChange={setSelectedLines}
+          disabled={pending}
+        />
+      )}
 
       {state?.error && (
         <div className="flex items-start gap-2.5 rounded-lg border border-destructive/20 bg-destructive/10 px-3.5 py-3 text-sm text-destructive">
@@ -82,7 +127,7 @@ export function InviteForm() {
 
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || blocked}
         className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {pending ? "Sending invite…" : "Send invitation"}

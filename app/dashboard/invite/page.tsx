@@ -2,12 +2,19 @@ import { redirect } from "next/navigation"
 import { isAdmin } from "@/lib/auth"
 import { InviteForm } from "./invite-form"
 import { Card } from "@/components/ui/card"
+import { getPhoneNumbers } from "../settings/phone-numbers/actions"
 
 export default async function InvitePage() {
   // Role-based access: only admins may reach this page.
   if (!(await isAdmin())) {
     redirect("/dashboard")
   }
+
+  const lines = (await getPhoneNumbers()).map((p) => ({
+    id: p.id,
+    label: p.label,
+    color: p.color,
+  }))
 
   return (
     <div className="p-4 sm:p-6">
@@ -23,7 +30,7 @@ export default async function InvitePage() {
         </div>
 
         <Card className="rounded-2xl border border-border/60 bg-card/60 p-6 shadow-sm backdrop-blur-sm">
-          <InviteForm />
+          <InviteForm lines={lines} />
         </Card>
       </div>
     </div>

@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
-const { verifyTelnyxWebhook, getOnlineReachableAgents, createAdminClient } = vi.hoisted(
-  () => ({
+const { verifyTelnyxWebhook, getOnlineReachableAgents, createAdminClient, resolveLineIdForLabel } =
+  vi.hoisted(() => ({
     verifyTelnyxWebhook: vi.fn(),
     getOnlineReachableAgents: vi.fn(),
     createAdminClient: vi.fn(() => ({})),
-  })
-)
+    resolveLineIdForLabel: vi.fn(),
+  }))
 vi.mock("@/lib/telnyx/webhook", () => ({ verifyTelnyxWebhook }))
 vi.mock("@/lib/telnyx/ring-all", () => ({ getOnlineReachableAgents }))
 vi.mock("@/lib/admin", () => ({ createAdminClient }))
+vi.mock("@/lib/line-access", () => ({ resolveLineIdForLabel }))
 
 import { POST } from "./route"
 import { pricingText } from "@/lib/tlp-pricing"
@@ -32,6 +33,7 @@ beforeEach(() => {
   delete process.env.BB_COUPONS_URL
   verifyTelnyxWebhook.mockReturnValue(true)
   getOnlineReachableAgents.mockResolvedValue([])
+  resolveLineIdForLabel.mockResolvedValue("line-1")
 })
 
 afterEach(() => {
@@ -40,6 +42,19 @@ afterEach(() => {
 })
 
 describe("per-brand variables webhook", () => {
+  // Line restrictions: the slug names the brand, the brand names the line.
+  it("asks for agents on the slug's line", async () => {
+    await call("bucket-baddie")
+    expect(resolveLineIdForLabel).toHaveBeenCalledWith(expect.anything(), "bucket-baddie")
+    expect(getOnlineReachableAgents).toHaveBeenCalledWith(expect.anything(), "line-1")
+  })
+
+  it("asks for unrestricted agents only when the slug names no line", async () => {
+    resolveLineIdForLabel.mockResolvedValue(null)
+    await call("bucket-baddie")
+    expect(getOnlineReachableAgents).toHaveBeenCalledWith(expect.anything(), null)
+  })
+
   it("serves Bucket Baddie from the slug alone", () => {
     // No AI_AGENT_LABELS, no brand in the body, no assistant id — the URL is
     // the whole input. This is the point of the split.

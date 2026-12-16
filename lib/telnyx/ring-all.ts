@@ -1,5 +1,6 @@
 import type { createAdminClient } from "@/lib/admin"
 import { getAvailableDeviceUserIds, getOnlineAgentUserIds } from "./presence"
+import { getUsersBlockedFromLine } from "@/lib/line-access"
 
 type Admin = ReturnType<typeof createAdminClient>
 
@@ -11,16 +12,25 @@ export type ReachableAgent = { userId: string; sipUsername: string }
  *  - online on the web (fresh presence heartbeat, Phase 2 window), or
  *  - available on mobile (agent_devices.is_available — a declared state,
  *    because a backgrounded phone can't heartbeat; FCM push wakes it).
+ *
+ * `lineId` is the line the call is on. Members restricted to other lines are
+ * left out (lib/line-access.ts). Pass null when the line is unknown: only
+ * unrestricted members are returned then. A failed restriction read throws —
+ * it must never fall back to "everyone".
  */
 export async function getOnlineReachableAgents(
   admin: Admin,
+  lineId: string | null,
   now: Date = new Date()
 ): Promise<ReachableAgent[]> {
-  const [onlineIds, deviceIds] = await Promise.all([
+  const [onlineIds, deviceIds, blocked] = await Promise.all([
     getOnlineAgentUserIds(admin, now),
     getAvailableDeviceUserIds(admin),
+    getUsersBlockedFromLine(admin, lineId),
   ])
-  const reachableIds = [...new Set([...onlineIds, ...deviceIds])]
+  const reachableIds = [...new Set([...onlineIds, ...deviceIds])].filter(
+    (id) => !blocked.has(id)
+  )
   if (reachableIds.length === 0) return []
 
   const { data, error } = await admin
