@@ -84,10 +84,143 @@ export type AICallSummary = {
   outcome?: string
   knowledge_gaps?: string[]
   at_risk?: string[]
+  /** One of CALL_TYPES' keys; the parser turns anything else into "other". */
+  call_type?: string
+  caller_name?: string
+  callback_number?: string
+  /** The name and phone ON the account or order, which may not be the caller's. */
+  record_name?: string
+  record_phone?: string
+  account_email?: string
+  license_plate?: string
+  vehicle?: string
+  order_number?: string
+  ordered_from?: string
+  order_items?: string
+  order_time?: string
+  problem?: string
+  request_details?: string
+  next_step?: string
 }
 
-const TEXT_FIELDS = ["why_they_called", "what_the_ai_did", "outcome"] as const
+const DETAIL_FIELDS = [
+  "caller_name",
+  "callback_number",
+  "record_name",
+  "record_phone",
+  "account_email",
+  "license_plate",
+  "vehicle",
+  "order_number",
+  "ordered_from",
+  "order_items",
+  "order_time",
+  "problem",
+  "request_details",
+] as const
+type DetailField = (typeof DETAIL_FIELDS)[number]
+
+const DETAIL_LABELS: Record<DetailField, string> = {
+  caller_name: "Caller's name",
+  callback_number: "Call back",
+  record_name: "Name on account",
+  record_phone: "Phone on account",
+  account_email: "Email",
+  license_plate: "License plate",
+  vehicle: "Vehicle",
+  order_number: "Order number",
+  ordered_from: "Ordered from",
+  order_items: "Items",
+  order_time: "Ordered at",
+  problem: "Problem",
+  request_details: "Request",
+}
+
+/** What each kind of call must collect before anyone can act on it. Mirrors the
+ *  call_type enum in scripts/sync-tlp-assistant.mjs — change both together. */
+const CALL_TYPES = new Map<string, { title: string; expected: DetailField[] }>([
+  [
+    "cancellation",
+    {
+      title: "Cancellation request",
+      expected: [
+        "caller_name",
+        "callback_number",
+        "record_name",
+        "record_phone",
+        "license_plate",
+        "vehicle",
+        "account_email",
+      ],
+    },
+  ],
+  [
+    "order_follow_up",
+    {
+      title: "Order follow-up",
+      expected: [
+        "caller_name",
+        "callback_number",
+        "record_name",
+        "record_phone",
+        "order_number",
+        "ordered_from",
+        "order_items",
+        "order_time",
+        "problem",
+      ],
+    },
+  ],
+  [
+    "message",
+    { title: "Message", expected: ["caller_name", "callback_number", "request_details"] },
+  ],
+  ["question", { title: "Question", expected: [] }],
+  ["sales", { title: "Sales call", expected: [] }],
+  ["other", { title: "Other", expected: [] }],
+])
+
+export const CALL_TYPE_KEYS = [...CALL_TYPES.keys()]
+
+/** What a model writes when it should have left a detail blank. Shown as a
+ *  value, "Not provided" would hide the gap it is describing. */
+const PLACEHOLDER = /^(n\/?a|none|unknown|not (given|provided|stated|mentioned|specified|available))\.?$/i
+
+function detailLabel(field: DetailField, callType: string | undefined): string {
+  const label = DETAIL_LABELS[field]
+  return callType === "order_follow_up" ? label.replace("on account", "on order") : label
+}
+
+/** Expected details the caller never gave. Worked out from the blanks here, not
+ *  asked of the model, so a gap can never go unreported. */
+export function missingDetails(summary: AICallSummary): string[] {
+  const expected = CALL_TYPES.get(summary.call_type ?? "")?.expected ?? []
+  return expected
+    .filter((field) => !summary[field])
+    .map((field) => detailLabel(field, summary.call_type))
+}
+
+/** Who called and what they need, one per line. The model never sees caller ID,
+ *  so "same as caller ID" is swapped for the real number here. */
+function detailLines(summary: AICallSummary, caller: string): string[] {
+  return DETAIL_FIELDS.flatMap((field) => {
+    const value = summary[field]
+    if (!value) return []
+    const shown = /^same as caller id\.?$/i.test(value) ? caller : value
+    return [`*${detailLabel(field, summary.call_type)}:* ${escapeSlackText(shown)}`]
+  })
+}
+
+const TEXT_FIELDS = [
+  "why_they_called",
+  "what_the_ai_did",
+  "outcome",
+  "call_type",
+  ...DETAIL_FIELDS,
+  "next_step",
+] as const
 const LIST_FIELDS = ["knowledge_gaps", "at_risk"] as const
+export const SUMMARY_FIELDS: readonly string[] = [...TEXT_FIELDS, ...LIST_FIELDS]
 
 /** A model asked for an array will sometimes hand back a single string. Blank
  *  entries are dropped so an empty slot never renders as a stray bullet. */
@@ -128,7 +261,7 @@ export function parseAISummaryResult(
     if (!raw) continue
 
     // Recognition is by shape, not by content. Telnyx enforces strict schemas,
-    // so the model must return all five fields on every call and signals "I
+    // so the model must return every field on every call and signals "I
     // have nothing" with an empty string or an empty array. Requiring content
     // here would send a quiet call down the raw-JSON fallback path.
     const summary: AICallSummary = {}
@@ -148,6 +281,10 @@ export function parseAISummaryResult(
       summary[field] = list
     }
 
+    for (const field of DETAIL_FIELDS) {
+      if (PLACEHOLDER.test(summary[field] ?? "")) delete summary[field]
+    }
+    if (summary.call_type && !CALL_TYPES.has(summary.call_type)) summary.call_type = "other"
     if (sawKnownField) return summary
   }
   return null
@@ -179,11 +316,13 @@ export function buildAISummaryMessage(args: {
 }): SlackMessage {
   const duration = formatDuration(args.durationSec ?? 0)
   const summary = parseAISummaryResult(args.results)
+  const callType = CALL_TYPES.get(summary?.call_type ?? "")?.title
+  const title = [`AI call · ${args.brandLabel}`, callType].filter(Boolean).join(" · ")
 
   const blocks: Record<string, unknown>[] = [
     {
       type: "header",
-      text: { type: "plain_text", text: `🤖 AI call · ${args.brandLabel}`, emoji: true },
+      text: { type: "plain_text", text: `🤖 ${title}`, emoji: true },
     },
     {
       type: "section",
@@ -196,7 +335,12 @@ export function buildAISummaryMessage(args: {
   ]
 
   if (summary) {
-    const { why_they_called, what_the_ai_did, outcome } = summary
+    const { why_they_called, what_the_ai_did, outcome, next_step } = summary
+    const details = detailLines(summary, args.caller)
+    if (details.length > 0) blocks.push(...labeledSection("📇 *Details*", details))
+    const missing = missingDetails(summary)
+    if (missing.length > 0) blocks.push(section(`❓ *Not given:* ${missing.join(", ")}`))
+    if (next_step) blocks.push(...labeledSection("👉 *Do first*", [escapeSlackText(next_step)]))
     if (why_they_called) {
       blocks.push(...labeledSection("*Why they called*", [escapeSlackText(why_they_called)]))
     }
@@ -238,7 +382,7 @@ export function buildAISummaryMessage(args: {
   }
 
   return {
-    text: `AI call · ${args.brandLabel} · ${args.caller} (${duration})`,
+    text: `${title} · ${args.caller} (${duration})`,
     blocks: trimmed,
   }
 }

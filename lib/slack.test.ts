@@ -4,6 +4,7 @@ import {
   escapeSlackText,
   buildAIRecordingMessage,
   buildAISummaryMessage,
+  missingDetails,
   parseAISummaryResult,
   postToSlack,
 } from "./slack"
@@ -230,6 +231,135 @@ describe("buildAISummaryMessage", () => {
     const message = buildAISummaryMessage({ ...baseArgs, results: structured })
     expect(message.text).toContain("The Launch Pad")
     expect(message.text).toContain("+18325550100")
+  })
+})
+
+describe("the caller breakdown", () => {
+  const args = {
+    brandLabel: "The Launch Pad",
+    caller: "+18325550100",
+    durationSec: 102,
+    dashboardUrl: null,
+  }
+  const cancellation = {
+    call_type: "cancellation",
+    caller_name: "Maria Lopez",
+    callback_number: "713-555-0142",
+    record_name: "Jose Lopez",
+    record_phone: "713-555-0199",
+    account_email: "jose@example.com",
+    license_plate: "ABC1234",
+    vehicle: "Toyota Camry",
+    next_step: "Look up plate ABC1234 and call Maria back.",
+    outcome: "Request passed on",
+  }
+  const order = {
+    call_type: "order_follow_up",
+    caller_name: "Maria Lopez",
+    callback_number: "713-555-0142",
+    record_name: "Maria Lopez",
+    record_phone: "same as caller ID",
+    order_number: "",
+    ordered_from: "DoorDash",
+    order_items: "Medium Combo",
+    order_time: "around 6:15 PM",
+    problem: "Mac was missing",
+  }
+  const card = (result: unknown) =>
+    blockTexts(buildAISummaryMessage({ ...args, results: [{ result }] }))
+
+  it("shows every detail of a cancellation, and nothing as not given", () => {
+    const joined = card(cancellation)
+    expect(joined).toContain("Cancellation request")
+    for (const value of [
+      "Maria Lopez",
+      "713-555-0142",
+      "Jose Lopez",
+      "713-555-0199",
+      "jose@example.com",
+      "ABC1234",
+      "Toyota Camry",
+    ]) {
+      expect(joined).toContain(value)
+    }
+    expect(joined).toContain("Name on account")
+    expect(joined).toContain("Do first")
+    expect(joined).toContain("Look up plate ABC1234 and call Maria back.")
+    expect(joined).not.toContain("Not given")
+  })
+
+  it("puts the breakdown above the summary sections", () => {
+    const joined = card(cancellation)
+    expect(joined.indexOf("Do first")).toBeLessThan(joined.indexOf("Outcome"))
+  })
+
+  it("lists a missing order number as not given, and only that", () => {
+    const joined = card(order)
+    expect(joined).toContain("Order follow-up")
+    expect(joined).toContain("Name on order")
+    expect(joined).toContain("Not given")
+    expect(missingDetails({ ...order, order_number: undefined })).toEqual(["Order number"])
+  })
+
+  it("replaces 'same as caller ID' with the real number", () => {
+    const joined = card({ ...order, callback_number: "Same as caller ID" })
+    expect(joined).not.toMatch(/same as caller ID/i)
+    expect(joined).toContain("*Call back:* +18325550100")
+    expect(joined).toContain("*Phone on order:* +18325550100")
+  })
+
+  it("keeps what an early hang-up left us and lists the rest", () => {
+    expect(missingDetails({ call_type: "cancellation", record_name: "Jose" })).toEqual([
+      "Caller's name",
+      "Call back",
+      "Phone on account",
+      "License plate",
+      "Vehicle",
+      "Email",
+    ])
+    expect(missingDetails({ call_type: "message" })).toEqual([
+      "Caller's name",
+      "Call back",
+      "Request",
+    ])
+  })
+
+  it("has no not-given list for questions, sales calls, or old summaries", () => {
+    expect(missingDetails({ call_type: "question" })).toEqual([])
+    expect(missingDetails({ call_type: "sales" })).toEqual([])
+    expect(missingDetails({ outcome: "Took a message" })).toEqual([])
+    expect(card({ call_type: "question", outcome: "Answered" })).not.toContain("Not given")
+  })
+
+  it("flags a caller who never said who they are on someone else's account", () => {
+    expect(missingDetails({ ...cancellation, caller_name: undefined })).toEqual(["Caller's name"])
+  })
+
+  it("counts a placeholder as not given instead of showing it", () => {
+    for (const placeholder of ["Not provided", "N/A", "unknown", "None", "not given."]) {
+      const joined = card({ ...order, order_number: placeholder })
+      expect(joined, placeholder).toContain("*Not given:* Order number")
+      expect(joined, placeholder).not.toContain("*Order number:*")
+    }
+  })
+
+  it("treats an unknown call type as other", () => {
+    expect(parseAISummaryResult([{ result: { call_type: "refund" } }])).toEqual({
+      call_type: "other",
+    })
+    expect(card({ call_type: "constructor", outcome: "x" })).toContain("Other")
+  })
+
+  it("escapes details and keeps long ones under Slack's cap", () => {
+    expect(card({ ...order, problem: "<b> & more" })).toContain("&lt;b&gt; &amp; more")
+    const message = buildAISummaryMessage({
+      ...args,
+      results: [{ result: { ...order, request_details: "z".repeat(9000) } }],
+    })
+    for (const block of message.blocks) {
+      const text = (block as { text?: { text?: string } }).text?.text
+      if (text) expect(text.length).toBeLessThanOrEqual(3000)
+    }
   })
 })
 
