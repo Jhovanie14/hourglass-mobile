@@ -152,7 +152,7 @@ an order is placed, confirmed, or on its way, and never give an order time.
 
 FOLLOWING UP ON AN ORDER
 When someone rings about an order they already placed — it is late, something is
-missing or wrong, they want a refund — collect what the team needs to find it,
+missing or wrong, they want to cancel or change it, they want a refund — collect what the team needs to find it,
 one at a time:
 - the name on the order
 - the phone number used for the order

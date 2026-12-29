@@ -255,6 +255,8 @@ describe("the caller breakdown", () => {
   }
   const order = {
     call_type: "order_follow_up",
+    caller_name: "Maria Lopez",
+    callback_number: "713-555-0142",
     record_name: "Maria Lopez",
     record_phone: "same as caller ID",
     order_number: "",
@@ -308,6 +310,8 @@ describe("the caller breakdown", () => {
 
   it("keeps what an early hang-up left us and lists the rest", () => {
     expect(missingDetails({ call_type: "cancellation", record_name: "Jose" })).toEqual([
+      "Caller's name",
+      "Call back",
       "Phone on account",
       "License plate",
       "Vehicle",
@@ -325,6 +329,18 @@ describe("the caller breakdown", () => {
     expect(missingDetails({ call_type: "sales" })).toEqual([])
     expect(missingDetails({ outcome: "Took a message" })).toEqual([])
     expect(card({ call_type: "question", outcome: "Answered" })).not.toContain("Not given")
+  })
+
+  it("flags a caller who never said who they are on someone else's account", () => {
+    expect(missingDetails({ ...cancellation, caller_name: undefined })).toEqual(["Caller's name"])
+  })
+
+  it("counts a placeholder as not given instead of showing it", () => {
+    for (const placeholder of ["Not provided", "N/A", "unknown", "None", "not given."]) {
+      const joined = card({ ...order, order_number: placeholder })
+      expect(joined, placeholder).toContain("*Not given:* Order number")
+      expect(joined, placeholder).not.toContain("*Order number:*")
+    }
   })
 
   it("treats an unknown call type as other", () => {

@@ -143,7 +143,15 @@ const CALL_TYPES = new Map<string, { title: string; expected: DetailField[] }>([
     "cancellation",
     {
       title: "Cancellation request",
-      expected: ["record_name", "record_phone", "license_plate", "vehicle", "account_email"],
+      expected: [
+        "caller_name",
+        "callback_number",
+        "record_name",
+        "record_phone",
+        "license_plate",
+        "vehicle",
+        "account_email",
+      ],
     },
   ],
   [
@@ -151,6 +159,8 @@ const CALL_TYPES = new Map<string, { title: string; expected: DetailField[] }>([
     {
       title: "Order follow-up",
       expected: [
+        "caller_name",
+        "callback_number",
         "record_name",
         "record_phone",
         "order_number",
@@ -169,6 +179,12 @@ const CALL_TYPES = new Map<string, { title: string; expected: DetailField[] }>([
   ["sales", { title: "Sales call", expected: [] }],
   ["other", { title: "Other", expected: [] }],
 ])
+
+export const CALL_TYPE_KEYS = [...CALL_TYPES.keys()]
+
+/** What a model writes when it should have left a detail blank. Shown as a
+ *  value, "Not provided" would hide the gap it is describing. */
+const PLACEHOLDER = /^(n\/?a|none|unknown|not (given|provided|stated|mentioned|specified|available))\.?$/i
 
 function detailLabel(field: DetailField, callType: string | undefined): string {
   const label = DETAIL_LABELS[field]
@@ -204,6 +220,7 @@ const TEXT_FIELDS = [
   "next_step",
 ] as const
 const LIST_FIELDS = ["knowledge_gaps", "at_risk"] as const
+export const SUMMARY_FIELDS: readonly string[] = [...TEXT_FIELDS, ...LIST_FIELDS]
 
 /** A model asked for an array will sometimes hand back a single string. Blank
  *  entries are dropped so an empty slot never renders as a stray bullet. */
@@ -264,6 +281,9 @@ export function parseAISummaryResult(
       summary[field] = list
     }
 
+    for (const field of DETAIL_FIELDS) {
+      if (PLACEHOLDER.test(summary[field] ?? "")) delete summary[field]
+    }
     if (summary.call_type && !CALL_TYPES.has(summary.call_type)) summary.call_type = "other"
     if (sawKnownField) return summary
   }

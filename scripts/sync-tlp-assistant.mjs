@@ -118,20 +118,24 @@ nothing was at risk.
 
 call_type — the kind of call:
 - cancellation: the caller wants to cancel a membership or subscription. Someone
-  who only asks how cancelling works is a question.
+  who only asks how cancelling works is not a cancellation.
 - order_follow_up: the caller is asking about, or has a problem with, an order
-  they already placed.
-- message: any other request the team has to act on or ring back about.
-- question: the AI dealt with it and nobody needs to follow up.
+  they already placed, including cancelling or changing it.
+- message: any other call where a message was taken, the team has something to
+  do, or the AI promised that someone would ring back.
+- question: the AI answered it fully and nobody needs to follow up.
 - sales: the caller was selling something.
 - other: silence, a wrong number, a recording, or anything else.
-If a call covers two things, choose the one the team must act on and put the
-other in request_details.
+If a call covers two things, choose the one the team must act on; if that is
+both, choose cancellation or order_follow_up over message. Put the other one in
+request_details, with every specific the caller gave about it.
 
 THE CALLER'S DETAILS. The attendant searches by these, so a wrong one is worse
 than a blank one. Each is an empty string if the caller did not give it. Copy
 names, numbers, plates and emails exactly as the caller confirmed them. If they
-corrected something, use only the corrected version. If they said to use the
+corrected something, use only the corrected version. If a phone number, plate,
+email or order number was said but never confirmed — they hung up, or the AI did
+not read it back — keep it and add " (not confirmed)" after it. If they said to use the
 number they are calling from, write exactly "same as caller ID".
 
 caller_name — the person on the phone.

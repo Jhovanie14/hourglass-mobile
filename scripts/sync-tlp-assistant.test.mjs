@@ -9,6 +9,7 @@ import {
   INSIGHT_INSTRUCTIONS,
   INSIGHT_SCHEMA,
 } from "./sync-tlp-assistant.mjs"
+import { CALL_TYPE_KEYS, SUMMARY_FIELDS } from "../lib/slack.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const DOC = readFileSync(resolve(ROOT, "docs/tlp-ai-assistant-instructions.md"), "utf8")
@@ -355,15 +356,9 @@ describe("the caller breakdown in the hand-off note", () => {
     expect(INSIGHT_SCHEMA.additionalProperties).toBe(false)
   })
 
-  it("offers exactly the call types lib/slack.ts knows", () => {
-    expect(INSIGHT_SCHEMA.properties.call_type.enum).toEqual([
-      "cancellation",
-      "order_follow_up",
-      "message",
-      "question",
-      "sales",
-      "other",
-    ])
+  it("offers exactly the call types and fields lib/slack.ts knows", () => {
+    expect(INSIGHT_SCHEMA.properties.call_type.enum).toEqual(CALL_TYPE_KEYS)
+    expect(Object.keys(INSIGHT_SCHEMA.properties).sort()).toEqual([...SUMMARY_FIELDS].sort())
   })
 
   it("explains every field it asks for", () => {
@@ -379,7 +374,19 @@ describe("the caller breakdown in the hand-off note", () => {
   })
 
   it("does not call a question about cancelling a cancellation", () => {
-    expect(flat).toContain("only asks how cancelling works is a question")
+    expect(flat).toContain("only asks how cancelling works is not a cancellation")
+  })
+
+  it("never files a promised callback as a question", () => {
+    expect(flat).toContain("or the AI promised that someone would ring back")
+  })
+
+  it("marks a detail the caller never confirmed", () => {
+    expect(flat).toContain('add " (not confirmed)"')
+  })
+
+  it("files a cancelled food order as an order, not a membership", () => {
+    expect(flat).toContain("including cancelling or changing it")
   })
 })
 
@@ -388,6 +395,10 @@ describe("taking a message in full", () => {
 
   it("reads back what the team will search by", () => {
     expect(block).toContain("phone number, license plate, email address or order number")
+  })
+
+  it("accepts the number they are ringing from without making them recite it", () => {
+    expect(block).toContain("use the number they are ringing from, accept that")
   })
 
   it("moves on when the caller does not have something", () => {

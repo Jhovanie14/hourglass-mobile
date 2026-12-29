@@ -392,6 +392,7 @@ describe("collecting what the attendant needs", () => {
     const bb = flat("Bucket Baddie")
     expect(bb).toContain("FOLLOWING UP ON AN ORDER")
     expect(bb).toContain("order number if they have one")
+    expect(bb).toContain("they want to cancel or change it")
     expect(bb).toContain("Never tell them the status of an order")
     expect(bb).not.toContain("CANCELLING A MEMBERSHIP")
   })
