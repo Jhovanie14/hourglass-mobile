@@ -7,6 +7,7 @@ import {
   ASSISTANT_NAME,
   DYNAMIC_VARIABLE_DEFAULTS,
   INSIGHT_INSTRUCTIONS,
+  INSIGHT_SCHEMA,
 } from "./sync-tlp-assistant.mjs"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -341,5 +342,59 @@ describe("telephonySettingsFor", () => {
 
   it("works when the assistant has no telephony settings yet", () => {
     expect(telephonySettingsFor(undefined).user_idle_timeout_secs).toBeGreaterThan(0)
+  })
+})
+
+describe("the caller breakdown in the hand-off note", () => {
+  const flat = INSIGHT_INSTRUCTIONS.replace(/\s+/g, " ")
+
+  it("requires every field, or Telnyx rejects the schema with a 400", () => {
+    expect([...INSIGHT_SCHEMA.required].sort()).toEqual(
+      Object.keys(INSIGHT_SCHEMA.properties).sort()
+    )
+    expect(INSIGHT_SCHEMA.additionalProperties).toBe(false)
+  })
+
+  it("offers exactly the call types lib/slack.ts knows", () => {
+    expect(INSIGHT_SCHEMA.properties.call_type.enum).toEqual([
+      "cancellation",
+      "order_follow_up",
+      "message",
+      "question",
+      "sales",
+      "other",
+    ])
+  })
+
+  it("explains every field it asks for", () => {
+    for (const field of Object.keys(INSIGHT_SCHEMA.properties)) {
+      expect(INSIGHT_INSTRUCTIONS, field).toContain(field)
+    }
+  })
+
+  it("leaves blanks blank, and keeps only a corrected value", () => {
+    expect(flat).toContain("empty string if the caller did not give it")
+    expect(flat).toContain("use only the corrected version")
+    expect(flat).toContain('"same as caller ID"')
+  })
+
+  it("does not call a question about cancelling a cancellation", () => {
+    expect(flat).toContain("only asks how cancelling works is a question")
+  })
+})
+
+describe("taking a message in full", () => {
+  const block = extractInstructions(SHARED).replace(/\s+/g, " ")
+
+  it("reads back what the team will search by", () => {
+    expect(block).toContain("phone number, license plate, email address or order number")
+  })
+
+  it("moves on when the caller does not have something", () => {
+    expect(block).toContain("move on")
+  })
+
+  it("never asks for card details or a password", () => {
+    expect(block).toContain("Never ask for card details or a password")
   })
 })

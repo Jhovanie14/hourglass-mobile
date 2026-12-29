@@ -116,6 +116,46 @@ got a message instead, reacted badly to a price, went quiet, or hung up before
 they were helped. Say what happened and what it was about. Empty array if
 nothing was at risk.
 
+call_type — the kind of call:
+- cancellation: the caller wants to cancel a membership or subscription. Someone
+  who only asks how cancelling works is a question.
+- order_follow_up: the caller is asking about, or has a problem with, an order
+  they already placed.
+- message: any other request the team has to act on or ring back about.
+- question: the AI dealt with it and nobody needs to follow up.
+- sales: the caller was selling something.
+- other: silence, a wrong number, a recording, or anything else.
+If a call covers two things, choose the one the team must act on and put the
+other in request_details.
+
+THE CALLER'S DETAILS. The attendant searches by these, so a wrong one is worse
+than a blank one. Each is an empty string if the caller did not give it. Copy
+names, numbers, plates and emails exactly as the caller confirmed them. If they
+corrected something, use only the corrected version. If they said to use the
+number they are calling from, write exactly "same as caller ID".
+
+caller_name — the person on the phone.
+callback_number — the number they asked to be rung back on.
+record_name — the full name on the account or order. If the caller gave one name
+for themselves and the account or order is theirs, it is the same name.
+record_phone — the phone number on the account or order. Do not assume it is the
+callback number unless the caller said so.
+account_email — the email on the account.
+license_plate — letters and digits only.
+vehicle — make and model.
+order_number — the order number.
+ordered_from — our website, the delivery app by name, or in person.
+order_items — what they ordered.
+order_time — when they ordered, in their words.
+problem — what is wrong with the order, and what they want done about it.
+request_details — every other specific that matters: dates, amounts, which
+service, a reason they volunteered for cancelling.
+
+next_step — one instruction to the attendant: the first thing to do before
+ringing back, such as which detail to look the account or order up by. Use only
+details from this call. Never say something has been cancelled, refunded or
+fixed. Empty string if nobody needs to do anything.
+
 Both arrays default to empty. Do not pad them with anything the caller did not
 actually raise.`
 
@@ -127,7 +167,7 @@ actually raise.`
  *  always present, not that it carries content — the model returns an empty
  *  string or an empty array when it has nothing, which lib/slack.ts treats the
  *  same as absent. */
-const INSIGHT_SCHEMA = {
+export const INSIGHT_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
@@ -144,8 +184,48 @@ const INSIGHT_SCHEMA = {
       items: { type: "string" },
       description: "Business that may have been lost. Empty if nothing was at risk.",
     },
+    call_type: {
+      type: "string",
+      enum: ["cancellation", "order_follow_up", "message", "question", "sales", "other"],
+      description: "What kind of call this was.",
+    },
+    caller_name: { type: "string", description: "The caller's own name." },
+    callback_number: { type: "string", description: "Number to ring back." },
+    record_name: { type: "string", description: "Full name on the account or order." },
+    record_phone: { type: "string", description: "Phone number on the account or order." },
+    account_email: { type: "string", description: "Email on the account." },
+    license_plate: { type: "string", description: "License plate, exactly as confirmed." },
+    vehicle: { type: "string", description: "Make and model." },
+    order_number: { type: "string", description: "Order number, exactly as confirmed." },
+    ordered_from: { type: "string", description: "Website, which delivery app, or in person." },
+    order_items: { type: "string", description: "What they ordered." },
+    order_time: { type: "string", description: "When they ordered, as they said it." },
+    problem: { type: "string", description: "What is wrong with the order." },
+    request_details: { type: "string", description: "Specifics of the request not covered by another field." },
+    next_step: { type: "string", description: "The first thing the attendant should do." },
   },
-  required: ["why_they_called", "what_the_ai_did", "outcome", "knowledge_gaps", "at_risk"],
+  required: [
+    "why_they_called",
+    "what_the_ai_did",
+    "outcome",
+    "knowledge_gaps",
+    "at_risk",
+    "call_type",
+    "caller_name",
+    "callback_number",
+    "record_name",
+    "record_phone",
+    "account_email",
+    "license_plate",
+    "vehicle",
+    "order_number",
+    "ordered_from",
+    "order_items",
+    "order_time",
+    "problem",
+    "request_details",
+    "next_step",
+  ],
 }
 
 /** The §1 block and nothing else: the first fenced block after the §1 heading. */

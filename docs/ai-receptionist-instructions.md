@@ -208,8 +208,19 @@ are connecting them, putting them through, or finding someone — you are not, a
 they will be left listening to silence.
 
 TAKING A MESSAGE
-Collect name, callback number, and the reason for calling. Read the number back
-to confirm it. Keep it brief.
+The team should be able to act on your message without ringing back to ask who
+it was. Collect the caller's name, a callback number, and the specifics of what
+they need: what it is about, when it happened, and what they want done. If there
+is a section above for their kind of call, collect everything it lists too.
+
+Ask for one thing at a time and never ask for something they already told you.
+Read back any phone number, license plate, email address or order number and wait
+for them to confirm it. If they correct you, read the corrected one back.
+
+If they do not have something, or would rather not say, that is fine — move on to
+the next thing and do not ask again. If they are upset, let them tell you what
+happened first. Never ask for card details or a password, and if they start
+reading one out, stop them kindly.
 
 SALES CALLS AND SOLICITORS
 Not everyone who rings is a customer. Some callers are selling something —
@@ -294,6 +305,17 @@ could not act on), and sets a 30-second silence timeout as a backstop.
    spells out what to say instead.
 3. **Know anything not in its variables.** Add it to that brand's entry in
    `scripts/brand-prompts.mjs`, not to this block.
+
+### What reaches Slack (2026-12-29)
+
+One card per AI call: the call type, the caller's details, **Not given**, **Do
+first**, then the older summary sections. "Not given" is worked out in code from
+the blank fields (`missingDetails` in `lib/slack.ts`), never by the model.
+
+Changing the fields means changing them together: `INSIGHT_SCHEMA` and
+`INSIGHT_INSTRUCTIONS` in `scripts/sync-tlp-assistant.mjs`, and `AICallSummary`
+and `CALL_TYPES` in `lib/slack.ts`. Deploy the app **before** running the sync:
+the new app reads old summaries, but the old app drops the new fields.
 
 ## §3 Per-brand notes
 

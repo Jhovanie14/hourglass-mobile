@@ -375,3 +375,24 @@ describe("greetingFor", () => {
     expect(() => greetingFor(incomplete)).toThrow(/openingQuestion/)
   })
 })
+
+describe("collecting what the attendant needs", () => {
+  const flat = (label) => bakeInstructions(SHARED, brand(label)).replace(/\s+/g, " ")
+
+  it("collects a cancellation on The Launch Pad only", () => {
+    const tlp = flat("The Launch Pad")
+    expect(tlp).toContain("CANCELLING A MEMBERSHIP")
+    expect(tlp).toContain("I'll pass your cancellation request to the team.")
+    expect(tlp).toContain("Never say the membership is cancelled")
+    expect(tlp).toMatch(/full name on the account.*phone number on the account.*license plate.*make and model.*email/)
+    expect(tlp).not.toContain("FOLLOWING UP ON AN ORDER")
+  })
+
+  it("collects an order follow-up on Bucket Baddie only", () => {
+    const bb = flat("Bucket Baddie")
+    expect(bb).toContain("FOLLOWING UP ON AN ORDER")
+    expect(bb).toContain("order number if they have one")
+    expect(bb).toContain("Never tell them the status of an order")
+    expect(bb).not.toContain("CANCELLING A MEMBERSHIP")
+  })
+})
