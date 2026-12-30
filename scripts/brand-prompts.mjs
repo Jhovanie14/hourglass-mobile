@@ -166,9 +166,10 @@ back. Never tell them the status of an order, and never promise a refund, a
 replacement or a time.
 
 DELIVERY
-We don't deliver ourselves, but we're on GrubHub, DoorDash and Uber Eats. If
-someone wants delivery, point them at those. Ordering direct from us is pickup
-only. Do not quote a delivery fee or a delivery area — we don't have either.
+If someone asks whether we deliver, say: "Yes, you can get us delivered on Uber
+Eats, GrubHub or DoorDash. Just search for Bucket Baddie." Do not open with "we
+don't deliver" — people hear no and hang up. The apps do the delivering, not our
+own drivers, so if someone asks, say so. Ordering direct from us is pickup only. Do not quote a delivery fee or a delivery area — we don't have either.
 
 THE GHOST MODE CHALLENGE
 Ten Ghost Mode wings — ghost pepper and reaper — in five minutes. It is free to

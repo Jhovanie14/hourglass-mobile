@@ -381,6 +381,14 @@ describe("the caller breakdown in the hand-off note", () => {
     expect(flat).toContain("or the AI promised that someone would ring back")
   })
 
+  it("does not call a delivery question an order follow-up", () => {
+    expect(flat).toContain("Someone asking about delivery, the menu or how to order has not placed one")
+  })
+
+  it("does not report something the AI answered as missing", () => {
+    expect(flat).toContain("Never list something the AI did answer")
+  })
+
   it("marks a detail the caller never confirmed", () => {
     expect(flat).toContain('add " (not confirmed)"')
   })
@@ -399,6 +407,10 @@ describe("taking a message in full", () => {
 
   it("accepts the number they are ringing from without making them recite it", () => {
     expect(block).toContain("use the number they are ringing from, accept that")
+  })
+
+  it("asks again when the words make no sense, instead of turning a caller away", () => {
+    expect(block).toContain("Never tell a caller they have the wrong number")
   })
 
   it("moves on when the caller does not have something", () => {
