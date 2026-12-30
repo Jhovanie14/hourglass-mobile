@@ -107,8 +107,9 @@ answered, caller declined, caller hung up, and so on.
 knowledge_gaps — every question the AI could not answer, one entry each, phrased
 as the missing fact rather than the exchange: "Sunday opening hours", "whether
 we cater for 50 people", "price for a ceramic coating". Include anything the AI
-deflected, said it did not have, or promised someone would check. Empty array if
-the AI answered everything it was asked.
+deflected, said it did not have, or promised someone would check. Never list
+something the AI did answer, even if the caller hung up during the answer. Empty
+array if the AI answered everything it was asked.
 
 at_risk — every point where the business may have lost or nearly lost the job,
 one entry each: the caller wanted to book and could not, asked for a human and
@@ -120,7 +121,8 @@ call_type — the kind of call:
 - cancellation: the caller wants to cancel a membership or subscription. Someone
   who only asks how cancelling works is not a cancellation.
 - order_follow_up: the caller is asking about, or has a problem with, an order
-  they already placed, including cancelling or changing it.
+  they already placed, including cancelling or changing it. Someone asking about
+  delivery, the menu or how to order has not placed one: that is a question.
 - message: any other call where a message was taken, the team has something to
   do, or the AI promised that someone would ring back.
 - question: the AI answered it fully and nobody needs to follow up.

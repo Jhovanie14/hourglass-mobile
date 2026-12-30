@@ -396,4 +396,13 @@ describe("collecting what the attendant needs", () => {
     expect(bb).toContain("Never tell them the status of an order")
     expect(bb).not.toContain("CANCELLING A MEMBERSHIP")
   })
+
+  it("answers a delivery question with yes, the apps, and our name on them", () => {
+    // 2026-12-30: "We don't deliver ourselves, but..." lost a caller mid-answer.
+    const bb = flat("Bucket Baddie")
+    expect(bb).toContain(
+      "Yes, you can get us delivered on Uber Eats, GrubHub or DoorDash. Just search for Bucket Baddie."
+    )
+    expect(bb).toContain('Do not open with "we don\'t deliver"')
+  })
 })
